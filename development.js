@@ -6,18 +6,20 @@ function scoutDuration(){
   return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2))
 }
 function scoutControl(p){
- if(p.studied)return '<small class="green">Отчёт готов · Потенциал '+p.pot+'</small>'
- if(p.watch)return '<small>Изучение · осталось туров '+p.watch+'</small>'
+ if(p.studied)return '<span class="badge-acad" style="background:#133d2c;border:1px solid #2d8a62;color:#7ef2ba">Изучен</span> <small class="green">Потенциал '+p.pot+'</small>'
+ if(p.watch)return '<span class="badge-acad" style="background:#3a2a12;border:1px solid #b59452;color:#ffda88">Изучается • осталось '+p.watch+' т.</span>'
  return '<button class="mini-btn" type="button" onclick="orderStudy('+p.uid+',this)">Изучить · туров '+scoutDuration()+'</button>'
 }
 function orderStudy(uid,button){
  if(button&&(button.disabled||!button.isConnected))return
  const p=s.youth.find(x=>x.uid===uid)||trialPool.find(x=>!x.signed&&x.y.uid===uid)?.y||s.clubs.find(c=>c.players.some(x=>x.uid===uid))?.players.find(x=>x.uid===uid)
- if(!p||p.studied||p.watch)return
+ if(!p)return
+ if(p.studied){if(button)button.disabled=true;return toast('Игрок уже изучен · потенциал '+p.pot)}
+ if(p.watch){if(button){button.disabled=true;button.textContent='Изучается • осталось '+p.watch+' т.'};return toast('Уже изучается · осталось '+p.watch+' т. (дубль не создан)')}
  p.watch=scoutDuration()
  if(button)button.disabled=true
  saveCareer()
- if(button)button.textContent='Изучение · осталось туров '+p.watch
+ if(button)button.textContent='Изучается • осталось '+p.watch+' т.'
  const panel=document.getElementById('scoutOverview')
  if(panel&&(page===2||page===3)){
    const expanded=panel.querySelector('details')?.open
@@ -25,7 +27,7 @@ function orderStudy(uid,button){
    if(expanded)panel.querySelector('details').open=true
  }
  if(page===2||page===3)refreshCompare()
- if(menuSaveOK)toast('Скаут изучает игрока · '+p.n+' · туров '+p.watch)
+ if(menuSaveOK)toast('Изучается · '+p.n+' · осталось '+p.watch+' т.')
  else if(button)button.textContent+=' · Не сохранено!'
 }
 function attr(p,i){

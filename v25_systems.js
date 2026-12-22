@@ -181,6 +181,28 @@ function scoutingReach(clubId=s?.id){
   if(score>=45)return {label:'Национальный охват',tier:2,acc:'+6%'}
   return {label:'Региональный охват',tier:1,acc:'база'}
 }
+function transferBlockReason(c,p,buy=true){
+  if(!c||!p)return 'Игрок недоступен'
+  if(c.players.length<=16)return 'В клубе мин. 16 игроков'
+  const need=({в:1,з:3,п:2,н:1}[p.p]||1)
+  if(c.players.filter(x=>x.p===p.p).length<=need)return 'Нужен резерв на позицию'
+  if(buy){
+    const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():null
+    const humanSeller=typeof getAllHumanOwners==='function'&&getAllHumanOwners().some(o=>o&&o.id===c.i)
+    if(cfg&&cfg.humanTransfers==='forbid'&&humanSeller)return 'Трансферы между игроками отключены в настройках сети'
+    if(cfg&&cfg.humanTransfers==='host_approve'&&humanSeller&&typeof IS_GUEST!=='undefined'&&IS_GUEST)return 'Трансферы между игроками только с одобрения ведущего'
+    if(typeof transferWillingness==='function'){
+      const tw=transferWillingness(p,s.id)
+      if(!tw.willing){
+        if(tw.reason&&(/репутац|престиж|евро/i.test(tw.reason)))return 'Игрок не готов к переходу (низкая репутация / нет еврокубков)'
+        return tw.reason||'Игрок не готов к переходу (низкая репутация / нет еврокубков)'
+      }
+    }
+    if(typeof afford==='function'){ if(!afford(p)) return 'Недостаточно средств' }
+    else if(s.cash<price(p)) return 'Недостаточно средств'
+  }
+  return ''
+}
 function transferWillingness(p,targetClubId=s?.id){
   const rep=clubReputation(targetClubId)
   const ec=clubEuroStatus(targetClubId)

@@ -2,7 +2,7 @@ const offices={'coach':'План развития игроков до 22 лет'
 function staffOverview(buy){
  let targets=s.clubs.flatMap(c=>c.players.filter(p=>p.studied||p.watch).map(p=>({p,c}))).filter(x=>buy?x.c!==mine():x.c===mine())
  let studied=targets.filter(x=>x.p.studied).length
- return box('Скаутинг · '+studied+' готовых отчётов','<details><summary>Изучаются • '+(targets.length-studied)+'　 /　 Показать список</summary>'+ (targets.map(({p,c})=>row(btn(escapeText(p.n),'playerModal('+c.i+','+p.uid+')'),p.studied?'Рейтинг '+p.r+' → '+p.pot:'Осталось туров '+p.watch)).join('')||'<p>Откройте карточку игрока и нажмите «Изучить».</p>')+'</details>'+row('Скаут',btn('Дать поручение',"openNpc(\'staff\',\'staff:scout\')")))
+ return box('Скаутинг · '+studied+' изучен(о)','<details open><summary>Изучается • '+(targets.length-studied)+'　 /　 Изучен • '+studied+'</summary>'+ (targets.map(({p,c})=>row(btn(escapeText(p.n),'playerModal('+c.i+','+p.uid+')')+(p.studied?' <span class="badge-acad" style="background:#133d2c;border:1px solid #2d8a62;color:#7ef2ba">Изучен</span>':' <span class="badge-acad" style="background:#3a2a12;border:1px solid #b59452;color:#ffda88">Изучается • осталось '+p.watch+' т.</span>'),p.studied?'Рейтинг '+p.r+' → пот. '+p.pot:'Осталось '+p.watch+' т.')).join('')||'<p>Откройте карточку игрока и нажмите «Изучить».</p>')+'</details>'+row('Скаут',btn('Дать поручение',"openNpc(\'staff\',\'staff:scout\')")))
 }
 function mandatePanel(prof){
  let player=prof.type==='player'&&mine().players.includes(prof.ref)
@@ -23,7 +23,7 @@ function giveJob(event){
  if(event?.detail>1)return
  const who=getNpcProfile(npcSel),id=who.id
  s.jobs??={}
- if(s.jobs[id]?.left)return
+ if(s.jobs[id]?.left)return toast('Поручение уже выполняется · осталось '+s.jobs[id].left+' т. (дубль не создан)')
  const p=who.ref
  const promise=who.type==='player'&&mine().players.includes(p)
  if(!promise&&!offices[id])return

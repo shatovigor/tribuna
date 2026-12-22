@@ -967,7 +967,7 @@ function multiplayerPage(){
     connHtml=box('Подключение гостя (Слот #'+(guestState.slotId||1)+')',
       row('Статус','<b class="green">Подключён к ведущему</b>')+
       row('Код комнаты','<code>'+escapeText(guestState.code||'—')+'</code>')+
-      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      row('Игроков в комнате','<span class="mp-status-pill badge-acad"><b>'+totalOwners+' / '+maxP+'</b></span>')+
       '<div class="row wrap" style="margin-top:10px">'+
         btn(paused?'▶ Снять паузу':'⏸ Пауза','guestTogglePause()',cfg.pausePermission==='host')+
         btn('Обновить состояние','guestRefresh()')+
@@ -977,7 +977,7 @@ function multiplayerPage(){
   }else if(!hosted){
     connHtml=box('Комната и подключение (веб-режим GitHub Pages)',
       '<p class="mini">Вы открыли автономную веб-версию без локального сервера <code>room.py</code>. Для онлайн-комнаты по сети/туннелю запустите <b>Tribuna.exe</b> на ПК ведущего — все настройки ниже сохраняются в вашем сейве и автоматически применятся при запуске комнаты. Локальный режим на одном ПК и ИИ-соперники доступны прямо здесь.</p>'+
-      row('Игроков в партии','<b>'+totalOwners+' / '+maxP+'</b>')+
+      row('Игроков в партии','<span class="mp-status-pill badge-acad"><b>'+totalOwners+' / '+maxP+'</b></span>')+
       '<div class="row wrap" style="margin-top:10px">'+
         btn('+ Добавить владельца (локально / ИИ)','openMultiOwnersModal()')+
         btn(paused?'▶ Снять паузу':'⏸ Пауза симуляции',"toggleSimPause('Ведущий')")+
@@ -986,7 +986,7 @@ function multiplayerPage(){
   }else{
     connHtml=box('Комната и подключение (Порт 18747)',
       row('Статус комнаты',session24?'<b class="green">Онлайн • активна</b>':'<span class="muted">Не открыта</span>')+
-      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      row('Игроков в комнате','<span class="mp-status-pill badge-acad"><b>'+totalOwners+' / '+maxP+'</b></span>')+
       (session24?(
         row('Адрес приглашения','<code>'+escapeText(inviteUrl)+'</code> '+btn('Копировать ссылку',"copyMpText('"+inviteUrl+"','Ссылка скопирована')"))+
         row('Код комнаты','<code>'+escapeText(session24.code)+'</code> '+btn('Копировать код',"copyMpText('"+session24.code+"','Код скопирован')"))

@@ -188,20 +188,26 @@ function playerModal(clubIdx,uid){
   let focusHtml=isMine?row('Фокус тренировок','<select onchange="setPlayerFocus('+p.uid+',this.value)">'+
     Object.entries(FOCUS_LABELS).map(([k,v])=>'<option value="'+k+'" '+(p.focus===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'):''
 
+  const sellBlock=isMine&&p.uid!==1926?(typeof transferBlockReason==='function'?transferBlockReason(c,p,false):(!canSell(c,p)?'Нельзя продать':'')):''
+  const buyBlock=!isMine?(typeof transferBlockReason==='function'?transferBlockReason(c,p,true):''):''
   let actionsHtml=isMine
     ?'<div class="row wrap" style="margin-top:10px;gap:6px">'+
       '<button class="primary mini-btn" onclick="D.close();openNpc(\'player\',\'p:'+clubIdx+':'+p.uid+'\')">Поговорить (ИИ)</button>'+
       '<button class="mini-btn" onclick="openNegotiation(\'contract\','+clubIdx+','+p.uid+')">Продлить контракт</button>'+
       (p.uid!==1926&&!(p.loan&&p.loan.to!==c.i)?'<button class="mini-btn" onclick="D.close();loanOutPlayer('+p.uid+')">Отдать в аренду</button>':'')+
       (p.uid!==1926?'<button class="mini-btn" onclick="togglePlayerList('+p.uid+',\'sale\')">'+(p.onList==='sale'?'Снять с трансфера':'На трансфер')+'</button>':'')+
-      (p.uid!==1926?'<button class="mini-btn" onclick="openNegotiation(\'sell\','+clubIdx+','+p.uid+')">Продать (переговоры)</button>':'')+
+      (p.uid!==1926?(sellBlock
+        ?'<button class="mini-btn" disabled title="'+escapeText(sellBlock)+'" onclick="toast('+JSON.stringify(sellBlock)+')">Продать • '+escapeText(sellBlock)+'</button>'
+        :'<button class="mini-btn" onclick="openNegotiation(\'sell\','+clubIdx+','+p.uid+')">Продать (переговоры)</button>'):'')+
       '</div>'
     :'<div class="row wrap" style="margin-top:10px;gap:6px">'+
       '<button class="primary mini-btn" onclick="D.close();openNpc(\'player\',\'p:'+clubIdx+':'+p.uid+'\')">Поговорить (ИИ)</button>'+
-      '<button class="mini-btn" onclick="openNegotiation(\'buy\','+clubIdx+','+p.uid+')">Купить (переговоры)</button>'+
+      (buyBlock
+        ?'<button class="mini-btn" disabled title="'+escapeText(buyBlock)+'" onclick="toast('+JSON.stringify(buyBlock)+')">Купить • '+escapeText(buyBlock)+'</button>'
+        :'<button class="mini-btn" onclick="openNegotiation(\'buy\','+clubIdx+','+p.uid+')">Купить (переговоры)</button>')+
       '<button class="mini-btn" onclick="openNegotiation(\'loan\','+clubIdx+','+p.uid+')">Взять в аренду</button>'+
+      (buyBlock?'<p class="mini" style="width:100%;margin:4px 0 0;color:#ffb4a8">Причина отказа: '+escapeText(buyBlock)+'</p>':'')+
       '</div>'
-
   let html='<div class="row wrap" style="margin-bottom:8px"><div><span class="chip">'+p.p.toUpperCase()+'</span> <b>'+shirtName(p,clubIdx)+'</b>'+(p.academy?' <span class="badge-acad">Воспитанник</span>':'')+'</div>'+
     '<small>'+escapeText(c.name)+' • '+escapeText(bio.archetype)+'</small></div>'+
     '<div class="cards" style="margin-bottom:10px">'+

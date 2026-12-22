@@ -1,4 +1,4 @@
-let anim,cam=0,clipIndex=0,slowMo=false,replaySpeed=1,replayPaused=false,replayProgress=0
+let anim,cam=0,clipIndex=0,liveActions=false,replaySpeed=1,replayPaused=false,replayProgress=0
 let liveTimer=null,livePlaying=false,liveSpeed=2,liveCursor=0,liveFilter='all',liveTab='stats'
 
 function replay(){liveMatch(false)}
@@ -8,7 +8,7 @@ function liveMatch(autoStart=true){
   if(!s.last)return toast('Сначала сыграйте хотя бы один тур')
   stopLive()
   liveFilter='all';liveTab='stats'
-  liveCursor=autoStart?1:s.last.events.length
+  liveActions=autoStart;  liveCursor=autoStart?1:s.last.events.length
   livePlaying=autoStart
   renderLiveModal()
   if(autoStart)startLiveClock()
@@ -33,22 +33,23 @@ function toggleLivePlay(){
   if(!s.last)return
   if(livePlaying){stopLive();updateLiveView()}
   else{
-    if(liveCursor>=s.last.events.length)liveCursor=1
+    cancelAnimationFrame(anim);let panel=$('#panel3d');if(panel)panel.style.display='none'
+    if(liveCursor>=s.last.events.length){liveCursor=1;liveActions=false}
     startLiveClock()
   }
 }
-function setLiveSpeed(sp){liveSpeed=sp;replaySpeed=sp===4?2:sp===2?1.35:1;if(livePlaying)startLiveClock();else updateLiveView()}
+function setLiveSpeed(sp){liveSpeed=sp;if(livePlaying)startLiveClock();else updateLiveView()}
 function finishLiveNow(){stopLive();liveCursor=s.last.events.length;updateLiveView()}
 function setLiveFilter(f){liveFilter=f;updateLiveView()}
 function setLiveTab(t){liveTab=t;updateLiveView()}
-function setReplayCam(c){cam=c;if(s.last)play(clipIndex)}
-function setReplaySpeed(sp){replaySpeed=sp;slowMo=sp<1;if(s.last&&!replayPaused)play(clipIndex)}
+function setReplayCam(c){cam=c;if(s.last)play(clipIndex,true)}
+function setReplaySpeed(sp){replaySpeed=sp;if(s.last)play(clipIndex,true)}
 function toggle3dPause(){replayPaused=!replayPaused;let b=$('#btn3dPause');if(b)b.textContent=replayPaused?'▶ Продолжить 3D':'⏸ Пауза 3D'}
 
 function vipAction(kind){
   if(!s.last)return
   if(s.last.vipUsed)return toast('В этом матче указание из ложи владельца уже дано')
-  s.last.vipUsed=true
+  if(!['support','youth','attack','bonus'].includes(kind)||!liveActions||liveCursor>=s.last.events.length||![s.last.a,s.last.b].includes(s.id))return
   let msg='',dFan=0,dTrust=0,dMorale=0
   if(kind==='support'){msg='Владелец поддержал команду из ложи — игроки получили заряд уверенности (+3 морали).';dMorale=3;dTrust=2}
   if(kind==='attack'){msg='Владелец потребовал яркий атакующий футбол в стиле Галицкого! Болельщики в восторге (+3 доверия фанатов).';dFan=3;dMorale=2;if(s.phil)s.phil.attack=clip(s.phil.attack+2,0,100)}
@@ -58,6 +59,7 @@ function vipAction(kind){
     msg='Владелец пообещал премию 0,50 млн € за самоотдачу! (+5 морали составу).'
     dMorale=5;dTrust=3
   }
+  s.last.vipUsed=true
   if(kind==='youth'){msg='Владелец дал установку активнее доверять воспитанникам академии (+2 к курсу на молодёжь, +2 фанатам).';dFan=2;if(s.phil)s.phil.youth=clip(s.phil.youth+2,0,100)}
   s.fan=clip(s.fan+dFan,10,100)
   if(s.coachInfo)s.coachInfo.trust=clip(s.coachInfo.trust+dTrust,10,100)
@@ -74,10 +76,13 @@ function vipAction(kind){
 
 function shotMapSvg(r,maxMin){
   let dots=(r.shots||[]).filter(sh=>sh.m<=maxMin).map(sh=>{
-    let x=sh.i===0?165+(sh.x||50)*1.35:165-(sh.x||50)*1.35
-    let y=105+(sh.y||0)*1.8
+    // Стандарты записаны относительно ворот, удары с игры в координатах поля.
+    const relative=typeof sh.goal==='boolean'
+    let x=10+3.1*(relative&&sh.i===1?100-sh.x:sh.x)
+    let y=10+1.9*(relative?50+sh.y:sh.y)
+
     let rad=clip(4+(sh.xg||0.1)*13,4,13)
-    let fill=sh.goal?'#98e972':sh.sot?'#f4d06f':'#ff8a8a'
+    let fill=(sh.goal||sh.kind==='Гол')?'#98e972':(sh.sot||sh.kind==='Сейв')?'#f4d06f':'#ff8a8a'
     let stroke=sh.i===0?'#'+colors[r.a]:'#'+colors[r.b]
     return '<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+fill+'" fill-opacity="0.86" stroke="'+stroke+'" stroke-width="2"><title>'+sh.m+'\' '+escapeText(sh.name)+' ('+(sh.kind||'')+', xG '+(sh.xg||0).toFixed(2)+')</title></circle>'
   }).join('')
@@ -102,10 +107,11 @@ function statBarRow(label,v1,v2,fmtFn=x=>x){
 function renderLiveModal(){
   let r=s.last;if(!r)return
   let isHome=r.a===s.id,isIn=r.a===s.id||r.b===s.id
-  let keyClips=r.events.map((e,i)=>e.has3d?{e,i}:null).filter(Boolean)
+
   D.className='cinema'
   D.innerHTML=
-    '<div class="row"><h3>'+escapeText(r.title||('Матч-центр • Тур '+r.round))+(r.stage?' • '+escapeText(r.stage):'')+(r.crowd?' • '+r.crowd.toLocaleString('ru-RU')+' зрит.':'')+'</h3><button onclick="D.close()">Закрыть</button></div>'+
+    '<style>dialog:has(#panel3d){width:min(1060px,95vw)!important}#panel3d .clips{max-height:110px;overflow:auto}#panel3d .clips [aria-current="true"]{outline:2px solid #98e972;outline-offset:-2px}#clipInfo{margin-top:8px;font-weight:600;color:#e2e8f0}</sty'+'le>'+
+    '<div class="row"><h3>' +escapeText(r.title||('Матч-центр • Тур '+r.round))+(r.stage?' • '+escapeText(r.stage):'')+(r.crowd?' • '+r.crowd.toLocaleString('ru-RU')+' зрит.':'')+'</h3><button onclick="D.close()">Закрыть</button></div>'+
     '<div id="liveScoreboard" class="scoreboard"></div>'+
     '<div class="row wrap" style="margin:8px 0;gap:6px">'+
       '<button id="btnLivePlay" class="primary" onclick="toggleLivePlay()">⏸ Пауза</button>'+
@@ -113,7 +119,7 @@ function renderLiveModal(){
       '<button class="'+(liveSpeed===2?'playing':'')+'" onclick="setLiveSpeed(2)">2x</button>'+
       '<button class="'+(liveSpeed===4?'playing':'')+'" onclick="setLiveSpeed(4)">4x</button>'+
       '<button onclick="finishLiveNow()">⏭ К итогу</button>'+
-      '<button onclick="open3dEvent('+(keyClips[0]?.i??0)+')">🎬 3D-повтор</button>'+
+      '<button id="lastClip" disabled>🎬 Последний момент</button>'+
     '</div>'+
     (isIn?'<div class="vip-bar"><small>🏛 Ложа владельца ('+(isHome?'дома':'в гостях')+'):</small>'+
       '<button onclick="vipAction(\'support\')" '+(r.vipUsed?'disabled':'')+'>Поддержать команду</button>'+
@@ -135,8 +141,8 @@ function renderLiveModal(){
           '<button onclick="document.getElementById(\'panel3d\').style.display=\'none\';cancelAnimationFrame(anim)">Скрыть 3D</button>'+
         '</div>'+
       '</div>'+
-      '<canvas id="field" width="960" height="460"></canvas>'+
-      '<div class="clips">'+keyClips.map(({e,i})=>'<button onclick="open3dEvent('+i+')" class="'+(e.kind==='Гол'?'goal':'')+'">'+e.m+'\' '+(e.kind==='Гол'?'⚽ ':e.kind==='Сейв'?'🧤 ':e.kind==='Штанга'?'🪵 ':'🎯 ')+escapeText(e.name)+'</button>').join('')+'</div>'+
+      '<div id="clipInfo"></div><canvas id="field" width="960" height="460"></canvas>'+
+      '<div class="clips"></div>'+
     '</div>'+
     '<div id="liveBody"></div>'
   D.onclose=()=>{stopLive();D.className='';D.onclose=null;if(liveFromRoundFlow){liveFromRoundFlow=false;continueFixtures()}}
@@ -149,9 +155,18 @@ function updateLiveView(){
   let shown=r.events.slice(0,liveCursor)
   let lastEv=shown[shown.length-1]||r.events[0]||{m:0,score:[0,0],type:'ko'}
   let finished=liveCursor>=r.events.length
-  let curMin=finished?90:(lastEv.m||0)
+  let curMin=lastEv.m||0
+  const keyClips=shown.map((e,i)=>e.has3d?{e,i}:null).filter(Boolean)
+  const available=finished?r.shots:(r.shots||[]).slice(0,keyClips.length)
+  const latest=$('#lastClip'),strip=$('#panel3d .clips')
+  if(latest){
+    latest.disabled=!keyClips.length
+    latest.onclick=()=>open3dEvent(keyClips.at(-1)?.i)
+  }
+  if(strip&&strip.childElementCount!==keyClips.length)strip.innerHTML=keyClips.map(({e,i})=>'<button onclick="open3dEvent('+i+')" class="'+(e.kind==='Гол'?'goal':'')+'">'+e.m+'\' '+(e.kind==='Гол'?'⚽ ':e.kind==='Сейв'?'🧤 ':e.kind==='Штанга'?'🪵 ':'🎯 ')+escapeText(e.name)+'</button>').join('')
+  D.querySelectorAll?.('.vip-bar button').forEach(b=>b.disabled=finished||!liveActions||!!r.vipUsed)
+  D.querySelectorAll?.('[onclick^="setLiveSpeed"]').forEach((b,i)=>b.classList.toggle('playing',liveSpeed===[1,2,4][i]))
   let sc=finished?[r.teams[0].score,r.teams[1].score]:(lastEv.score||[0,0])
-  let frac=clip(curMin/90,0.05,1)
   let sb=$('#liveScoreboard')
   if(sb){
     let stTxt=finished?(r.pen?'Матч завершён • '+escapeText(r.pen):'Матч завершён'):lastEv.type==='ht'?'Перерыв (45\')':livePlaying?'Идёт матч • '+curMin+'\'':'Пауза • '+curMin+'\''
@@ -164,33 +179,44 @@ function updateLiveView(){
   }
   let bp=$('#btnLivePlay')
   if(bp)bp.textContent=finished?'↺ Повторить матч':livePlaying?'⏸ Пауза':(lastEv.type==='ht'?'▶ 2-й тайм':'▶ Продолжить')
-  let list=shown.filter(e=>liveFilter==='all'||e.key||e.type==='goal'||e.type==='ht'||e.type==='ft'||e.type==='rc'||e.type==='vip').slice().reverse()
+  let list=shown.filter(e=>liveFilter==='all'||e.key||e.type==='goal'||e.type==='ht'||e.type==='ft'||(e.type==='rc'||e.type==='red')||e.type==='vip').slice().reverse()
   let tickerHtml=list.map(e=>{
     let origIdx=r.events.indexOf(e)
-    let cls=e.type==='goal'?'ev-goal':e.type==='rc'?'ev-red':e.type==='vip'?'ev-vip':(e.type==='ht'||e.type==='ft')?'ev-mark':''
+    let cls=e.type==='goal'?'ev-goal':(e.type==='rc'||e.type==='red')?'ev-red':e.type==='vip'?'ev-vip':(e.type==='ht'||e.type==='ft')?'ev-mark':''
     return '<div class="ev-row '+cls+'"><span class="ev-min">'+e.m+'\'</span><span class="ev-txt">'+escapeText(e.text)+'</span>'+(e.has3d?'<button class="mini-btn" onclick="open3dEvent('+origIdx+')">3D</button>':'')+'</div>'
   }).join('')
   let t0=r.teams[0],t1=r.teams[1]
   let rightPanel=''
   if(liveTab==='stats'){
-    rightPanel=
-      statBarRow('Владение мячом',t0.ball,t1.ball,x=>x+'%')+
-      statBarRow('Ожидаемые голы (xG)',(t0.xg*frac).toFixed(2),(t1.xg*frac).toFixed(2),x=>Number(x).toFixed(2))+
-      statBarRow('Удары (всего)',Math.round(t0.shots*frac),Math.round(t1.shots*frac))+
-      statBarRow('Удары в створ',Math.round(t0.sot*frac),Math.round(t1.sot*frac))+
-      statBarRow('Явные моменты',Math.round((t0.bigChances||0)*frac),Math.round((t1.bigChances||0)*frac))+
+    if(!finished){
+      rightPanel=['Удары','В створ','Ожидаемые голы (xG)','Явные моменты','Сейвы','Удаления'].map((title,k)=>{
+        const value=i=>{
+          const shots=available.filter(sh=>sh.i===i)
+          return [shots.length,shots.filter(sh=>sh.goal||sh.sot||['Гол','Сейв'].includes(sh.kind)).length,
+            shots.reduce((sum,sh)=>sum+(sh.xg||0),0),shots.filter(sh=>sh.xg>=0.3).length,
+            available.filter(sh=>sh.i!==i&&sh.kind==='Сейв').length,
+            shown.filter(e=>e.i===i&&['red','rc'].includes(e.type)).length][k]
+        }
+        return statBarRow(title,value(0),value(1),k===2?x=>x.toFixed(2):undefined)
+      }).join('')+'<p class="mini">Полная статистика после финального свистка</p>'
+    }else rightPanel=
+        statBarRow('Владение мячом',t0.ball,t1.ball,x=>x+'%')+
+      statBarRow('Ожидаемые голы (xG)',(t0.xg).toFixed(2),(t1.xg).toFixed(2),x=>Number(x).toFixed(2))+
+      statBarRow('Удары (всего)',Math.round(t0.shots),Math.round(t1.shots))+
+      statBarRow('Удары в створ',Math.round(t0.sot),Math.round(t1.sot))+
+      statBarRow('Явные моменты',Math.round((t0.bigChances||0)),Math.round((t1.bigChances||0)))+
       statBarRow('Передачи (точность)',t0.passAcc,t1.passAcc,x=>x+'%')+
-      statBarRow('Передачи (всего)',Math.round((t0.passes||360)*frac),Math.round((t1.passes||360)*frac))+
-      statBarRow('Отборы',Math.round((t0.tackles||14)*frac),Math.round((t1.tackles||14)*frac))+
-      statBarRow('Перехваты',Math.round((t0.interceptions||10)*frac),Math.round((t1.interceptions||10)*frac))+
-      statBarRow('Сейвы вратарей',Math.round(t0.saves*frac),Math.round(t1.saves*frac))+
-      statBarRow('Угловые',Math.round(t0.corners*frac),Math.round(t1.corners*frac))+
-      statBarRow('Фолы',Math.round(t0.fouls*frac),Math.round(t1.fouls*frac))+
-      statBarRow('Жёлтые карточки',Math.round(t0.yc*frac),Math.round(t1.yc*frac))+
+      statBarRow('Передачи (всего)',Math.round((t0.passes||360)),Math.round((t1.passes||360)))+
+      statBarRow('Отборы',Math.round((t0.tackles||14)),Math.round((t1.tackles||14)))+
+      statBarRow('Перехваты',Math.round((t0.interceptions||10)),Math.round((t1.interceptions||10)))+
+      statBarRow('Сейвы вратарей',Math.round(t0.saves),Math.round(t1.saves))+
+      statBarRow('Угловые',Math.round(t0.corners),Math.round(t1.corners))+
+      statBarRow('Фолы',Math.round(t0.fouls),Math.round(t1.fouls))+
+      statBarRow('Жёлтые карточки',Math.round(t0.yc),Math.round(t1.yc))+
       ((t0.rc||t1.rc)?statBarRow('Красные карточки',t0.rc,t1.rc):'')
   }else if(liveTab==='shots'){
-    rightPanel=shotMapSvg(r,curMin)
-  }else{
+    rightPanel=shotMapSvg({...r,shots:available},finished?Infinity:curMin)
+  }else if(!finished){rightPanel='<p>Оценки игроков появятся после финального свистка.</p>'}else{
     let ratTbl=sideIdx=>{
       let arr=(r.ratings?.[sideIdx]||[]).slice().sort((a,b)=>b.r-a.r)
       return '<div style="margin-bottom:8px"><b>'+escapeText(team(sideIdx===0?r.a:r.b).name)+'</b>'+
@@ -218,29 +244,35 @@ function updateLiveView(){
 }
 
 function open3dEvent(idx){
-  stopLive()
-  replayPaused=false
+  if(!(idx>=0&&idx<liveCursor&&s.last?.events[idx]?.has3d))return
+  stopLive();updateLiveView()
+  replayPaused=false;let pause=$('#btn3dPause');if(pause)pause.textContent='⏸ Пауза 3D'
   let p=$('#panel3d');if(p)p.style.display='block'
   play(idx)
 }
 
-function play(index){
+function play(index,resume=false){
+  if(!(index>=0&&index<liveCursor&&s.last?.events[index]?.has3d))return
   cancelAnimationFrame(anim)
   let r=s.last;if(!r)return
   let e=r.events[index]
-  if(!e||!e.has3d){
-    let fallback=r.events.findIndex(x=>x.has3d)
-    if(fallback<0)return
-    index=fallback;e=r.events[index]
-  }
+  D.querySelectorAll?.('[onclick^="setReplayCam"]').forEach((b,i)=>b.classList.toggle('playing',i===cam))
+  D.querySelectorAll?.('[onclick^="setReplaySpeed"]').forEach((b,i)=>b.classList.toggle('playing',[0.5,1,2][i]===replaySpeed))
+
+
+
+
   clipIndex=index
+  let info=$('#clipInfo')
+  if(info)info.textContent=e.m+"' • "+team(e.i?r.b:r.a).name+' • '+e.name+' • '+(e.kind||'Момент')+((e.chance??e.xg)!=null?' • xG '+Number(e.chance??e.xg).toFixed(2):'')
+  D.querySelectorAll?.('.clips button').forEach(b=>b.setAttribute('aria-current',String(b.getAttribute('onclick')==='open3dEvent('+index+')')))
   let p=$('#panel3d');if(p)p.style.display='block'
   let c=$('#field');if(!c)return
   let g=c.getContext('2d'),W=c.width,H=c.height,i=e.i,dir=i?-1:1
   let col=['#'+colors[r.a],'#'+colors[r.b]]
-  let dur=Math.round((slowMo?8200:4600)/(replaySpeed||1))
+  let dur=4600/replaySpeed
   let lastTs=performance.now()
-  replayProgress=0
+  if(!resume||replayProgress>=1)replayProgress=0
   let ease=t=>t*t*(3-2*t)
   let lerp3=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]
   let sideInit=r.initial[i]||[]
@@ -494,9 +526,6 @@ function play(index){
     }
 
     // 6. HUD overlay + Goal celebration banner
-    g.fillStyle='rgba(7,20,34,.78)';g.fillRect(14,14,320,34)
-    g.fillStyle='#e2e8f0';g.font='bold 13px sans-serif';g.textAlign='left'
-    g.fillText(e.m+"' • "+e.name+' • '+(e.kind||'Момент')+(e.xg?' (xG '+Number(e.xg).toFixed(2)+')':''),24,36)
     if(e.kind==='Гол'&&t>=0.72){
       let alpha=Math.min(1,(t-0.72)*4)
       g.fillStyle='rgba(16,48,30,'+(0.88*alpha)+')'

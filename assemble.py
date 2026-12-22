@@ -160,7 +160,7 @@ h = (h
     .replace("'<span class=\"chip\">'+p.p.toUpperCase()+'</span> '+p.n", "'<span class=\"chip\">'+p.p.toUpperCase()+'</span> <a href=\"#\" onclick=\"event.preventDefault();playerModal('+c.i+','+p.uid+')\">'+p.n+'</a>'+(p.academy?' <small class=\"green\">★В</small>':'')")
     .replace("p.r+'</b></td><td>'", "p.r+'</b></td><td>'+Math.round(fresh(p))+'%</td><td>'")
     .replace("s.cash<price(p)||", "!afford(p)||")
-    .replace("if(!canSell(c,p)||", "if(buy&&typeof transferWillingness==='function'){const _tw=transferWillingness(p,s.id);if(!_tw.willing)return toast(_tw.reason);}if(buy&&!afford(p))return toast('Проверьте лимиты в стратегии');if(!canSell(c,p)||")
+    .replace("if(!canSell(c,p)||", "if(typeof transferBlockReason==='function'){const _br=transferBlockReason(c,p,buy);if(_br)return toast(_br);}else if(buy&&typeof transferWillingness==='function'){const _tw=transferWillingness(p,s.id);if(!_tw.willing)return toast(_tw.reason);}if(buy&&!afford(p))return toast('Недостаточно средств');if(!canSell(c,p)||")
     .replace('c.players.splice(c.players.indexOf(p),1);', 'if(buy)s.spent+=price(p);s.plan=null;c.players.splice(c.players.indexOf(p),1);')
     .replace('Сила зависит от 11 лучших рейтингов и тренера.', 'Нажмите на любого игрока, чтобы открыть полную карточку статистики или поговорить с ним через ИИ.')
     .replace("if(k===1){s.coach=i;v=1;t='Назначение • '+coaches[i][0]}", "if(k===1){if(s.id===19){toast('Александр Геннадьевич Жданов — незаменимый менеджер ФК «Темза»');return}s.coach=i;v=1;if(s.coachInfo){s.coachInfo.name=coaches[i][0];s.coachInfo.trust=75;s.coachInfo.seasons=1};t='Назначение • '+coaches[i][0]}")

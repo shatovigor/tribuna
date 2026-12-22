@@ -108,7 +108,7 @@ try{localStorage.setItem(key,JSON.stringify(s))}catch{toast('Сохранени�
 $('aside').innerHTML='<div class="brand"><svg viewBox="0 0 36 33"><path fill="currentColor" d="M6 2H36L32 10H21L11 31H2L12 10H2ZM23 14H31L23 31H15Z"/></svg>ТРИБУНА</div>'+tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class="'+(i===page?'active':'')+'" onclick="go('+i+')"><span style="font-size:19px;width:20px">'+['⊞','☷','♙','⇄','▤','☆','◫','◎'][i]+'</span>'+t+'</button>').join('')+'<div class="foot" style="margin-top:auto;padding:25px 10px">'+club(s.id)+'<small>Владелец • v0.1</small></div><button onclick="choose()">⇄　Выбрать клуб</button>'
 $('main').innerHTML=`<header><div><small>Сезон ${s.year}/${String(s.year+1).slice(-2)}　 /　 ${s.done?'Итоги':'Тур '+(s.week+1)+' из '+rounds(s.id)}</small><h1>${tabs[page]}${!page?' владельца':''}</h1></div><button class="primary" onclick="advance()">${s.done?'Новый сезон':'Сыграть тур'}　→</button></header>`+[home,manage,roster,market,standings,cups,finance,career][page]()
 }
-const row=(a,b)=>'<div class="row line"><span>'+a+'</span><strong>'+b+'</strong></div>',box=(t,h)=>'<section><h2>'+t+'</h2>'+h+'</section>',btn=(t,f,d=false)=>'<button onclick="'+f+'" '+(d?'disabled':'')+'>'+t+'</button>',grid=(a,b)=>'<div class="grid"><div>'+a+'</div><div>'+b+'</div></div>',card=(t,v,h)=>'<div class="card"><small>'+t+'</small><h3>'+v+'</h3><small>'+h+'</small></div>',bar=x=>'<div class="bar"><div style="width:'+x+'%"></div></div>'
+const row=(a,b)=>'<div class="row line"><span>'+a+'</span><strong>'+b+'</strong></div>',box=(t,h)=>'<section><h2>'+t+'</h2>'+h+'</section>',btn=(t,f,d=false,title='')=>'<button onclick="'+f+'" '+(d?'disabled':'')+(title?(' title="'+String(title).replace(/"/g,'&quot;')+'"'):'')+'>'+t+'</button>',grid=(a,b)=>'<div class="grid"><div>'+a+'</div><div>'+b+'</div></div>',card=(t,v,h)=>'<div class="card"><small>'+t+'</small><h3>'+v+'</h3><small>'+h+'</small></div>',bar=x=>'<div class="bar"><div style="width:'+x+'%"></div></div>'
 function home(){
 let p=fixture(),i=s.id,c=mine(),l=league(i),op=p?.find(x=>x!==i)
 return `<div class="hero card">${art}<label>${L[l]}</label><div class="club">${badge(i,64)}<div><h1>${c.name}</h1><small>Цель сезона • Топ-${s.goal}　 /　 Сила ${power(c).toFixed(1)}</small></div></div><div>${p?'<small>Следующий соперник　 /　 '+(p[0]===i?'Дома':'В гостях')+'</small><strong>'+team(op).name+'</strong>':'Сезон завершён • '+rank()+' место'}</div></div>
@@ -137,10 +137,13 @@ function players(buy){
 let a=(buy?s.clubs.filter(c=>c!==mine()):[mine()]).flatMap(c=>c.players.map(p=>[c,p])).filter(([c,p])=>(!position||p.p===position)&&(!buy||(p.n+' '+c.name).toLowerCase().includes(filter.toLowerCase()))).sort((a,b)=>b[1].r-a[1].r)
 return tbl('Игрок|Сила|'+(buy?'Клуб':'Голы')+'|Цена, млн €|ЗП, тыс. €/тур|',a.map(([c,p])=>'<tr><td><span class="chip">'+p.p.toUpperCase()+'</span> '+p.n+'</td><td><b>'+p.r+'</b></td><td>'+(buy?c.name:p.goals)+'</td><td>'+price(p).toFixed(2)+'</td><td>'+Math.round(wage(p)*1000)+'</td><td>'+btn(buy?'Купить':'Продать','deal('+c.i+','+p.uid+')',buy?s.cash<price(p)||!canSell(c,p):!canSell(c,p))+'</td></tr>').join(''))+(!a.length?'<p>Нет совпадений</p>':'')
 }
-function canSell(c,p){return c.players.length>16&&c.players.filter(x=>x.p===p.p).length>({в:1,з:3,п:2,н:1}[p.p])}
+function canSell(c,p){return !(typeof transferBlockReason==='function'?transferBlockReason(c,p,false):(c.players.length<=16||c.players.filter(x=>x.p===p.p).length<=({в:1,з:3,п:2,н:1}[p.p])))}
 function deal(i,u){
 let c=team(i),p=c.players.find(x=>x.uid===u),buy=c!==mine(),to=buy?mine():pick(s.clubs.filter(x=>x!==mine())),v=buy?-price(p):price(p)*.8
-if(!canSell(c,p)||s.cash+v<0||!confirm(p.n+' • '+c.name+' → '+to.name+'\n'+(buy?'Заплатить ':'Получить ')+fmt(Math.abs(v))+'?'))return
+const block=typeof transferBlockReason==='function'?transferBlockReason(c,p,buy):''
+if(block)return toast(block)
+if(buy&&s.cash+v<0)return toast('Недостаточно средств')
+if(s.cash+v<0||!confirm(p.n+' • '+c.name+' → '+to.name+'\n'+(buy?'Заплатить ':'Получить ')+fmt(Math.abs(v))+'?'))return
 c.players.splice(c.players.indexOf(p),1);to.players.push(p);let t=p.n+' → '+to.name;money(v,t);note(t);render();toast(t)
 }
 function roster(buy=false){return box((buy?'Рынок':'Игроки • '+mine().players.length)+'　 /　 '+fmt(s.cash),'<div class="row wrap">'+(buy?'<input placeholder="Игрок или клуб" oninput="filter=this.value;refresh()">':'')+'<select onchange="position=this.value;refresh()">'+['Все позиции','Вратари','Защитники','Полузащитники','Нападающие'].map((x,i)=>'<option value="'+' взпн'[i].trim()+'" '+(position===' взпн'[i].trim()?'selected':'')+'>'+x+'</option>').join('')+'</select></div><p>Продажа приносит 80% цены. В клубе остаётся минимум 16 игроков и резерв по позициям. Сила зависит от 11 лучших рейтингов и тренера.</p><div id="list">'+players(buy)+'</div>')}

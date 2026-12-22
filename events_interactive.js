@@ -273,6 +273,10 @@ async function requestAiEvent(){
 function openNegotiation(type,clubIdx,uid){
   let c=team(clubIdx),p=c?.players.find(x=>x.uid===uid)
   if(!c||!p)return
+  if((type==='buy'||type==='sell')&&typeof transferBlockReason==='function'){
+    const br=transferBlockReason(c,p,type==='buy')
+    if(br)return toast(br)
+  }
   ensurePlayerV2(p,clubIdx)
   let baseVal=type==='contract'?Math.max(0.05,Math.round(wage(p)*1.15*100)/100):type==='loan'?Math.max(0.3,Math.round(price(p)*0.15*100)/100):price(p)
   let targetVal=type==='sell'?Math.round(baseVal*0.92*100)/100:Math.round(baseVal*1.12*100)/100

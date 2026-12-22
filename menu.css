@@ -98,3 +98,19 @@ dialog:has(.brief24){width:800px;padding:22px}
   .dtile{min-height:50px!important;padding:4px!important;font-size:10px!important}
   button{min-height:36px}
 }
+
+
+/* tribuna-390-fix: prevent floating score / status overlapping add-club controls */
+@media(max-width:420px){
+  .scoreboard{grid-template-columns:1fr!important;gap:8px!important;text-align:center}
+  .sb-team,.sb-team.right{align-items:center!important;text-align:center!important}
+  .sb-score{font-size:26px}
+  header{flex-direction:column;align-items:stretch!important;gap:10px!important}
+  header>div{width:100%;min-width:0}
+  header .primary,header button.primary{width:100%;justify-content:center;margin-top:2px}
+  #toast{bottom:12px;left:12px;right:12px;transform:none;max-width:calc(100vw - 24px);z-index:200;box-sizing:border-box}
+  .vip-bar{gap:8px}
+  .row.wrap{row-gap:8px;column-gap:8px}
+  .mp-status-pill{display:inline-flex;margin-bottom:8px}
+  dialog .row.wrap button{flex:1 1 auto;min-width:0}
+}
