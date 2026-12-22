@@ -63,7 +63,7 @@ python Tribuna.py
 3. прогоняет `verify_v2.cjs` и `window-test.cjs`;
 4. упаковывает `dist\Tribuna.exe` через PyInstaller (`Tribuna.spec`).
 
-> Не запускайте повторно разовые patch-скрипты (`update24.py`, `patch2.py`, `staff.py` и т.п.) — они не нужны для обычной сборки. `Owner.html` всегда генерируется заново из модулей.
+> Разовые patch-скрипты удалены из репозитория. `Owner.html` всегда генерируется заново из модулей через `assemble.py` / `Build.ps1`.
 
 ## ИИ и Ollama
 

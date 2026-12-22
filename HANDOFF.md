@@ -1,5 +1,5 @@
 # Трибуна • передача проекта • 22.12.2026
-Рабочая папка C:\dc\v240\source. База — архив 2.3.1 в C:\dc\fix231\source. Исходники UTF-8, Windows PowerShell 7, Python 3.12, Node. Игру собирает assemble.py из base.html и модулей, Owner.html генерируется заново! Не запускать повторно скрипты разовых замен (update24.py, staff.py, patch2.py и пр.). Они не нужны для сборки.
+Рабочая папка C:\dc\v240\source. База — архив 2.3.1 в C:\dc\fix231\source. Исходники UTF-8, Windows PowerShell 7, Python 3.12, Node. Игру собирает assemble.py из base.html и модулей, Owner.html генерируется заново! Разовые patch-скрипты (update24/staff/patch2 и пр.) удалены из репозитория — сборка только через Build.ps1 / assemble.py.
 Сборка: .\Build.ps1, node npc-test.cjs, python package.py. Проверить свежесть dist/Tribuna.exe, zip.testzip и --check. Сохранения у пользователя в WebView2, origin http://127.0.0.1:18746, ключ tribunaTemza1. Не запускать тестовые карьеры в пользовательском профиле. stress.ps1 в рабочем каталоге использует отдельный stress-profile.
 
 ## Состояние проекта
