@@ -1,0 +1,5 @@
+exec(open('update24.py',encoding='utf8').read().split("edit('base.html'")[0])
+edit('verify_v2.cjs',("npcSel='staff:sd';giveJob()","npcSel='staff:scout';giveJob()"),("['staff:doc','staff:comm','staff:acad','staff:sd']","['staff:doc','staff:comm','staff:acad','staff:scout']"),('выберает менеджер','выбирает директор'))
+edit('npc-test.cjs',('body.history.length','Array.isArray(body.history) && body.npc.voice && body.npc.allowed.includes("none")'),("'press','city'","'press','fans','city'"))
+edit('assemble.py',("read('preview.js')","read('roles.js')+'\\n'+read('preview.js')"))
+edit('package.py',('preview.js npc','preview.js roles.js npc'))

@@ -1,0 +1,37 @@
+# Build / packaging
+dist/
+build/
+__pycache__/
+*.pyc
+*.pyo
+*.pyw
+*.spec.bak
+*.log
+*.zip
+node_modules/
+
+# Local secrets and machine config (never commit)
+.env
+.env.*
+*.key
+*.pem
+*.token
+config.local*
+ai_config*
+ai_config.json
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*~
+*.swp
+
+# Local stress / scratch
+stress-profile/
+result.txt
+
+# Built binaries (rebuild via Build.ps1)
+*.exe

@@ -1,0 +1,37 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Трибуна • Второй владелец</title>
+<style>body{color:#e2edf5;background:#091521;font:16px/1.5 system-ui;margin:5vh auto;padding:20px;max-width:600px}section{padding:20px;background:#152839;border-radius:16px}small,b{color:#aff8a4}input,button,select{font:inherit;padding:9px;border:0;border-radius:8px;background:#23455c;color:white;max-width:100%}button{background:#aff8a4;color:#112131;cursor:pointer;font-weight:bold}label{display:flex;gap:8px;justify-content:space-between;align-items:center;margin:12px 0}button:disabled{opacity:.5}p{white-space:pre-line}</style>
+<small>ТРИБУНА　 /　 ВТОРОЙ ВЛАДЕЛЕЦ</small><h1 id="club">Войти в матч</h1>
+<div id="login"><input id="code" placeholder="Код от ведущего"><button onclick="join()">Войти</button></div><p id="statusText"></p>
+<section id="board" hidden><p id="facts"></p><div id="controls"></div><button id="send" onclick="sync(true)">Подтвердить ход</button></section>
+<script>
+const el=x=>document.getElementById(x)
+let token='',turn='',timer,busy=false
+function join(){token=el('code').value.trim();clearInterval(timer);sync();timer=setInterval(()=>sync(),3000)}
+function field(name,title,opts,selected){
+ const row=document.createElement('label'),sel=document.createElement('select')
+ row.textContent=title;sel.id=name
+ for(const [v,t] of Object.entries(opts))sel.add(new Option(t,v,false,String(selected)===v))
+ row.append(sel);el('controls').append(row)
+}
+async function sync(submit=false){
+ if(busy)return
+ busy=true
+ try{
+ const data={turn,code:token}
+ if(submit)data.choice=Object.fromEntries([...document.querySelectorAll('select')].map(s=>[s.id,['style','formation'].includes(s.id)?s.value:+s.value]))
+ const resp=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!resp.ok)throw Error(resp.status===409?'Ход уже принят или устарел.':'Проверьте код или попросите ведущего открыть комнату.')
+ const x=await resp.json(),b=x.board
+ el('login').hidden=true;el('board').hidden=false
+ if(turn!==x.turn){
+ turn=x.turn;el('club').textContent=b.title;el('facts').textContent=b.facts;el('controls').replaceChildren()
+ for(const f of b.fields)field(...f)
+ }
+ el('statusText').textContent=x.ready?'Ход отправлен. Ждём ведущего и следующий тур.':'Ваш ход'
+ el('send').disabled=x.ready
+ for(const s of document.querySelectorAll('select'))s.disabled=x.ready
+ }catch(e){el('statusText').textContent=e.message;el('login').hidden=false}
+ finally{busy=false}
+}
+if(location.hash.length>1){el('code').value=location.hash.slice(1);history.replaceState(null,'','/');join()}
+</script></html>

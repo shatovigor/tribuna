@@ -1,0 +1,142 @@
+const fs = require('fs');
+const assert = require('assert');
+
+const html = fs.readFileSync(process.argv[2] || 'Owner.html', 'utf8');
+const dataMatch = html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/);
+assert(dataMatch, 'Missing data script');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+assert(scripts.length >= 1, 'Missing main script');
+const source = scripts.join('\n');
+
+const store = {};
+global.localStorage = {
+  getItem: k => store[k] || null,
+  setItem: (k, v) => { store[k] = String(v); },
+  removeItem: k => { delete store[k]; }
+};
+const noop = () => {};
+let ops = 0;
+const ctx2d = new Proxy({}, {
+  get: (_, prop) => {
+    if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop: noop });
+    return (...args) => { ops++; };
+  }
+});
+const makeEl = (id = '') => ({
+  id, innerHTML: '', textContent: '', value: '', className: '', style: {},
+  width: 640, height: 360,
+  getContext: () => ctx2d,
+  showModal: noop, close: noop, focus: noop,
+  querySelector: sel => { const k = sel.replace(/^#/, ''); if (!els.has(k)) els.set(k, makeEl(k)); return els.get(k); },
+  querySelectorAll: () => [],
+  addEventListener: noop,
+  classList: { add: noop, remove: noop, toggle: noop }
+});
+const els = new Map();
+global.document = {
+  getElementById: id => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); },
+  querySelector: sel => { const k = sel.replace(/^#/, ''); if (!els.has(k)) els.set(k, makeEl(k)); return els.get(k); },
+  querySelectorAll: () => [],
+  createElement: () => makeEl(),
+  addEventListener: noop,
+  body: makeEl('body')
+};
+els.set('data', { textContent: dataMatch[1] });
+global.data = els.get('data');
+global.window = { scrollTo: noop, addEventListener: noop };
+global.location = { protocol: 'file:', href: 'file:///Owner.html' };
+global.performance = { now: () => Date.now() };
+global.requestAnimationFrame = noop;
+global.cancelAnimationFrame = noop;
+global.D = makeEl('D');
+global.T = makeEl('T');
+global.M = makeEl('M');
+global.N = makeEl('N');
+global.H = makeEl('H');
+global.A = makeEl('A');
+global.B = makeEl('B');
+global.S = makeEl('S');
+global.C = makeEl('C');
+
+const testTail = [
+  "assert.equal(hub.hidden,false);assert(!hasCareer);assert(!store[key]);assert(hub.innerHTML.includes('Начать за'));showInitialSquad();assert(D.innerHTML.includes('Игорь Шатов'));assert(D.innerHTML.includes('Иван Медведев'));assert(D.innerHTML.includes('saveAges'));choose();assert($('#clubPick').innerHTML.includes('Темза'));start(19);assert(hub.hidden&&hasCareer);enterHub();assert(hub.innerHTML.includes('Продолжить'));global.confirm=()=>false;start(0);assert.equal(s.id,19);resumeGame();global.confirm=()=>true;",
+  "assert.deepEqual(mine().players.map(p=>p.age),defaultAges);assert.deepEqual(mine().players.map(p=>p.r),[89,84,90,89,88,83,85,84,87,79,76,91,89,88,86,85,84,83,82,76,77,79,88,87,86,75,92,82,91,89,88,85,83,81]);",
+  "const oldAge=mine().players[0].age;const editedAge=oldAge===22?23:22;defaultAges.forEach((a,i)=>$('#age'+i).value=i?a:editedAge);saveAges({preventDefault:noop});assert.equal(mine().players[0].age,oldAge);assert.equal(JSON.parse(store[agesKey])[0],editedAge);start(19);assert.equal(mine().players[0].age,editedAge);startAges=defaultAges.slice();start(19);",
+  "assert.equal(s.clubs.length, 372, 'Expected 372 clubs');",
+  "assert.equal(L.length, 20, 'Expected 20 leagues');",
+  "assert.equal(s.id, 19, 'Expected default club index 19 (Temza)');",
+  "const shatov = mine().players.find(p => p.uid === 1926);",
+  "assert(shatov && shatov.n === 'Игорь Шатов' && shatov.r === 92, 'Shatov invariant failed');",
+
+  "// 1. Player Biographies, Age, Contracts, Focus & Set-Piece Roles",
+  "assert.equal(shatov.age,19);assert(shatov.pot>92);assert.equal(shirt(0),20);assert.equal(shirt(19),35);assert.equal(potentialText(shatov),'Скрыт');assert(devPanel(shatov).includes('Текущие характеристики'));assert.equal(new Set(defaultAges.map((a,i)=>shirt(i))).size,34);",
+  "assert(players(false).includes('№20 Иван Медведев'));assert(players(false).includes('№35 Егор Митин'));assert(players(true).includes('playerModal('));",
+  "const bio = playerBio(shatov, 19);",
+  "assert(bio.city.includes('Юрга') && bio.traits.length >= 2 && bio.career.length >= 2 && bio.bio.length > 40, 'Shatov bio failed');",
+  "assert(shatov.contract >= s.year + 1 && shatov.focus === 'all', 'Player dynamic fields missing');",
+  "setPlayerFocus(shatov.uid, 'pass'); assert.equal(shatov.focus, 'pass');",
+  "ensureRoles(); assert(s.roles.cap && s.roles.pen && s.roles.fk && s.roles.ck, 'Tactical roles missing');",
+  "playerModal(19, shatov.uid); const dlgHtml = D.innerHTML || els.get('dialog')?.innerHTML || ''; assert(dlgHtml.includes('Юрга') && dlgHtml.includes('Фокус тренировок'), 'playerModal missing bio/focus');",
+
+  "assert.equal(leagueRun().length,5);assert.equal(forecast().length,5);const originalPrice=s.ticket;forecast(48);assert.equal(s.ticket,originalPrice);assert(weekDesk().includes('Календарь'));",
+  "toggleWatch(1926);assert.equal(compareList().split('<th>').length,compareList().split('<td>').length);assert(compareList().includes('Скрыт'));assert.deepEqual(JSON.parse(store[key]).shortlist,[1926]);",
+  "pickSponsor(3);pickSponsor(1);assert.equal(s.sponsor,3);assert.equal(sponsorAward(1),0);s.gradApps=[1,2];assert.equal(sponsorAward(10),7);s.gradApps=[];",
+  "shatov.fit=75;planLoad(1);applyLoad();assert.equal(shatov.fit,83);applyLoad();assert.equal(shatov.fit,83);planLoad(2);applyLoad();assert.equal(shatov.playXP,35);assert.equal(shatov.fit,76);assert.equal(s.load,0);",
+  "// 2. Grounded buildClubContext + Anti-Hallucination NPC + Delegation",
+  "orderStudy(1926);const duration=shatov.watch;for(let n=0;n<100;n++)orderStudy(1926);assert.equal(shatov.watch,duration);assert.equal(JSON.parse(store[key]).clubs[19].players.find(x=>x.uid===1926).watch,duration);npcSel='staff:scout';giveJob();cancelJob({detail:2});giveJob();assert.equal(s.jobs[npcSel].uids.length,3);npcSel='p:19:1926';giveJob();assert.equal(s.jobs[npcSel].left,3);npcSel='coach';giveJob();",
+  "advance();assert(!shatov.studied);assert(s.jobs.coach.result);",
+  "const ctx = buildClubContext();",
+  "assert(ctx.last_match.includes('ПОБЕДА') || ctx.last_match.includes('НИЧЬЯ') || ctx.last_match.includes('ПОРАЖЕНИЕ'), 'last_match must have explicit outcome');",
+  "assert(ctx.squad_summary.includes('активных игроков'), 'squad_summary missing');",
+  "const sdProf = getNpcProfile('staff:sd');",
+  "const npcRes = localNpcReply(sdProf, 'Думаю нам стоит активно принять участие в трансферном рынке, у нас много игроков, аренда или трансфер выбирает директор');",
+  "assert.equal(npcRes.action, 'delegate_transfers_manager', 'Expected delegate_transfers_manager action');",
+  "assert(!npcRes.reply.toLowerCase().includes('поражение от'), 'NPC hallucinated defeat!');",
+  "applyNpcEffect(sdProf, npcRes);",
+  "assert.equal(s.delegation, 'manager', 'Delegation must switch to manager');",
+  "console.log('NPC grounding & delegation OK:', npcRes.reply.slice(0, 90));",
+
+  "// 3. Loans Out & Interactive Mechanics (Inbox, Press, Negotiations, Activity, Trial Day)",
+  "const loanCand = mine().players.find(p => p.uid !== 1926);",
+  "loanOutPlayer(loanCand.uid);",
+  "assert(loanCand.loan && loanCand.loan.to !== s.id, 'Loan out failed');",
+  "const ev = generateBetweenMatchEvent();",
+  "assert(ev && ev.choices.length >= 2, 'Between-match event failed');",
+  "resolveInboxEvent(ev.id, 0); assert(ev.resolved === true, 'Inbox resolve failed');",
+  "openPressConference(); assert(pressState && pressState.questions.length >= 2); answerPress(0);",
+  "openNegotiation('contract', 19, shatov.uid); assert(negState && negState.patience === 100);",
+  "openClubActivity(); runClubActivity('talk', 0, 1, 4, 2, 0);",
+  "openYouthTrialDay(); assert(trialPool.length === 5); signTrialist(0);",
+  "console.log('Interactive mechanics OK: inbox, press, negotiation, club activity, youth trial day');",
+
+  "// 4. In-Season International & Cup Matches visible by round 8 and round 16!",
+  "npcSel='staff:doc';giveJob();npcSel='staff:comm';giveJob();npcSel='staff:acad';giveJob();npcSel='coach';",
+  "while (s.week < 16) advance();assert(shatov.studied);assert.equal(potentialText(shatov),String(shatov.pot));for(const id of ['staff:doc','staff:comm','staff:acad','staff:scout'])assert(s.jobs[id].result);assert(s.jobs['p:19:1926'].result);",
+  "const activeCups = s.cups.filter(c => c.stages.length > 0);",
+  "assert(activeCups.length >= 8, 'Expected at least 8 cups with played stages by round 16, got ' + activeCups.length);",
+  "const ucl = s.cups.find(c => c.id === 'ucl');",
+  "assert(ucl && ucl.stats.matches > 0 && Object.keys(ucl.stats.scorers).length > 0, 'UCL stats/scorers missing by round 16');",
+  "const euroNat = s.cups.find(c => c.id === 'euro_nat');",
+  "assert(euroNat && euroNat.stages.flat().join(' ').includes('Россия'), 'Russia national team matches must be visible in-season');",
+  "console.log('In-season international cups OK by round 16: active=' + activeCups.length + ', UCL matches=' + ucl.stats.matches + ', news=' + s.worldNews.length);",
+
+  "// 5. Render all 13 UI pages + 4 stats subtabs + cup categories",
+  "for (let p = 0; p < tabs.length; p++) { page = p; render(); }",
+  "for (let st = 0; st < 4; st++) { statsSub = st; page = 11; render(); }",
+  "for (const cat of ['all','euro','world','national','domestic']) { cupCat = cat; page = 5; render(); }",
+  "console.log('All 13 UI pages, 4 stats subtabs, and 5 cup categories rendered cleanly.');",
+
+  "// 6. Full season + Offseason progression + v1.1/v2.0 -> v2.1 migration",
+  "while (!s.done) advance();assert.equal(ucl.stats.matches,61);assert(ucl.groups.flat().every(t=>t.n===6));assert.equal(ucl.stages.length,11);assert(s.past[0].awards.length>=6);const finalCash=s.cash;finish();assert.equal(s.cash,finalCash);assert.equal(s.paidAward,sponsorAward(rank()));assert.equal(forecast().length,0);assert(shatov.r>92&&shatov.r<=shatov.pot);",
+  "assert(Number.isFinite(s.cash), 'Cash must stay finite');",
+  "assert(s.hallOfFame.length >= 10, 'Hall of Fame should populate');",
+  "const ageBefore = shatov.age; advance();",
+  "assert.equal(s.year, 2025); assert.equal(shatov.age, ageBefore + 1);",
+  "const oldSave = JSON.parse(store[key]);",
+  "delete oldSave.shortlist;delete oldSave.gradApps;delete oldSave.load;delete oldSave.v21; delete oldSave.delegation; delete oldSave.inbox; delete oldSave.roles; delete oldSave.worldNews;",
+  "s = oldSave; ensureV2();assert.deepEqual(s.shortlist,[]);assert.equal(s.load,0);assert(Array.isArray(s.gradApps));",
+  "assert(s.v21 && s.delegation === 'owner' && Array.isArray(s.inbox) && s.roles.cap, 'v2.0 -> v2.1 migration failed');",
+  "console.log('Full season, progression & migration ALL PASSED! Save size:', Math.round(store[key].length / 1024), 'KB');"
+].join('\n');
+
+eval(source + '\n' + testTail);
