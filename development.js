@@ -3,7 +3,8 @@ function shirtName(p,ci){return (ci===19&&p.uid>=1900&&p.uid<1934?'№'+shirt(p.
 function potentialText(p){return p.studied?String(p.pot):'Скрыт'}
 function scoutDuration(){
   const facScout=typeof v25FacilityLevel==='function'?Math.max(0,v25FacilityLevel('scout')-1):0
-  return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2)-(jobScore(s,"scout")>=84?1:0))
+  const scoutAttrBonus=typeof staffAttr==='function'&&((staffAttr(s,'scout','judgeAbility')+staffAttr(s,'scout','judgePotential'))/2>=82)?1:0
+  return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2)-(jobScore(s,"scout")>=84||scoutAttrBonus?1:0))
 }
 function scoutControl(p){
  if(p.studied)return '<span class="badge-acad" style="background:#133d2c;border:1px solid #2d8a62;color:#7ef2ba">Изучен</span> <small class="green">Потенциал '+p.pot+'</small>'
@@ -36,6 +37,7 @@ function attr(p,i){
  return clip(Math.round(p.r+offsets[i]+jitter+(p.training?.[i]||0)),1,99)
 }
 function devPanel(p){
+ if(typeof v30PlayerAttrsPanel==='function')return v30PlayerAttrsPanel(p)
  const labels=p.p==='в'?['Реакция','Позиция','Игра на выходах','Прыжок','Пас','Ловля']:['Удар','Пас','Скорость','Сила','Отбор','Выносливость']
  const diff=p.r-(p.seasonBase??p.r)
  const stage=p.age<=22?'Рост (молодёжь)':p.age<=29?'Пик карьеры':'Ветеран'
@@ -68,13 +70,14 @@ function progressRound(){
    if(p.xp<1000)return
    p.xp-=1000
    ++p.r
+   if(p.attrs&&typeof V30_POS_WEIGHTS!=='undefined'){const _w=V30_POS_WEIGHTS[p.p]||V30_POS_WEIGHTS['п'];for(const _k in _w)_v30NudgePlayerAttr(p,_k,0.9)}
    if(p.focus&&p.focus!=='all'){
      const slot=({pass:p.p==='в'?4:1,att:0,def:p.p==='в'?1:4,phys:p.p==='в'?3:5})[p.focus]
      if(slot!=null){p.training??={};p.training[slot]=Math.min(5,(p.training[slot]||0)+1)}
    }
    if(own)note('Развитие • '+p.n+' · '+(p.r-1)+' → '+p.r)
  }
- for(const c of s.clubs){const o=squadOwner(c.i);for(const p of c.players)processPlayer(p,c===mine(),false,o)}
- for(const y of s.youth)processPlayer(y,true,true)
+ for(const c of s.clubs){const o=squadOwner(c.i);for(const p of c.players){processPlayer(p,c===mine(),false,o);if(typeof updatePlayerAttributesRound==='function')updatePlayerAttributesRound(p,c,o,{junior:false})}}
+ for(const y of s.youth){processPlayer(y,true,true);if(typeof updatePlayerAttributesRound==='function')updatePlayerAttributesRound(y,mine(),s,{junior:true})}
  for(const t of trialPool)if(!t.signed)processPlayer(t.y,false,false)
 }

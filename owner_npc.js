@@ -94,6 +94,7 @@ function ensureV2(){
   if(typeof ensureSecondProfile==='function'&&s.second)ensureSecondProfile(s.second)
   if((!Array.isArray(s.cups)||!s.cups.length)&&typeof initCups==='function')initCups()
   if(typeof ensureV25==='function')ensureV25()
+  if(typeof ensureAllV30Attributes==='function')ensureAllV30Attributes()
   s.v2=true
   s.v21=true
 }

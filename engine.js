@@ -157,6 +157,7 @@ function ensurePlayerV2(p,clubIdx){
   if(p.loan===undefined)p.loan=null
   if(p.onList===undefined)p.onList=''
   if(!p.focus)p.focus='all'
+  if(typeof ensurePlayerAttrs==='function')ensurePlayerAttrs(p,clubIdx)
   return p
 }
 function localPlan(c,other){
@@ -207,7 +208,7 @@ function swap(side,m,forceAcademy=false,forced=null){
   Object.assign(t,{p,on:m,off:0,yc:0,red:false,g:0,a:0,xg:0,sh:0,sot:0,kp:0,tk:0,sv:0,rate:6.4,base:p.r-(100-fresh(p))*.12+((p.morale??76)-75)*0.05})
   return {out:out.n,in:p.n,m}
 }
-function strength(side,m){
+function strength(side,m,meta){
   let l=[0,0,0,0],n=[0,0,0,0],style=side.plan.style
   let isUser=side.c===mine()
   let eff=isUser&&typeof districtEffects==='function'?districtEffects():{atm:0,fatigue:0,inj:0,acad:0,rep:0,income:0}
@@ -221,13 +222,15 @@ function strength(side,m){
     let fMult=(t.p.focus==='phys'?0.86:1)*fatigueMult
     let fBonus=t.p.focus==='att'&&t.k>=2?0.9:t.p.focus==='def'&&t.k<=1?0.9:t.p.focus==='pass'&&t.k===2?0.9:0
     let capBonus=(isUser&&s.roles&&s.roles.cap===t.p.uid)?1.2:0
-    let fatigue=(m-t.on)*(style==='press'?.092:.052)*(t.k?1:.15)*fMult*(1+(t.p.r-attr(t.p,5))*.012)
+    let v30Fat=typeof v30FatigueRate==='function'?v30FatigueRate(t.p):1
+    let fatigue=(m-t.on)*(style==='press'?.092:.052)*(t.k?1:.15)*fMult*(1+(t.p.r-attr(t.p,5))*.012)*v30Fat
     let oopPen=t.p.p===idealPos[t.k]?0:(t.k===0||t.p.p==='в'?9:3.2)
     l[t.k]+=t.base+(mental(t.p,0)-70)*.045+(attr(t.p,[1,4,1,0][t.k])-t.p.r)*.2+(attr(t.p,3)-t.p.r)*.08+fBonus+capBonus-fatigue-oopPen;n[t.k]++
   }
   let activeCount=n[0]+n[1]+n[2]+n[3]
   let redPenalty=(11-activeCount)*5.5
   let [g,d,h,a]=l.map((v,i)=>n[i]?(v/n[i]+coachBonus):(60-redPenalty))
+  if(typeof v30TeamMatchProfile==='function'){const vp=v30TeamMatchProfile(side,m,meta);g+=vp.gkAdj;d+=vp.defAdj;h+=vp.midAdj;a+=vp.attAdj}
   let vip=(side.vipBoost||0)+(side.spirit||0)+((side.boss??70)-70)*.045
   return {
     def:g*.29+d*.53+h*.18+(n[1]-4)*1.9+(style==='counter'?1.8:0)-philAtk*0.35-redPenalty*0.7+vip*0.4,
@@ -266,6 +269,7 @@ function recordPlayerMatch(p,mins,t,rating,leagueId,cup){
   }
   let dm=rating>=7.5?2:rating>=6.8?1:rating<5.7?-2:0
   p.morale=clip((p.morale??76)+dm,35,99)
+  if(typeof updatePlayerAttributesPostMatch==='function')updatePlayerAttributesPostMatch(p,mins,rating,t,null,null,cup)
 }
 const GOAL_TYPES=['с игры','головой','дальним ударом','в контратаке','с пенальти','со штрафного','после углового']
 const COMM_PASS=['Точная передача вразрез','Острый навес в штрафную','Быстрая стеночка на фланге','Перевод на свободный фланг','Проникающий пас в полуфланг']
@@ -373,7 +377,7 @@ function* simulateGame(a,b,cup,meta,interactive){
     if([46,61,72,81].includes(m)){
       for(const [i,o] of sides.entries()){
         const prev=o.plan.style,now=adaptGame(o,sides[1-i],m)
-        if(m===46)o.spirit=clip(o.spirit*.5+(o.motivation-62)*.05,-2,2)
+        if(m===46)o.spirit=clip(o.spirit*.5+(typeof v30HalftimeSpirit==='function'?v30HalftimeSpirit(o):(o.motivation-62)*.05),-2.5,2.8)
         if(detail&&(now!==prev||m===46))events.push({m,i,type:'tactics',key:true,score:sides.map(o=>o.score),text:o.c.name+' • '+(m===46?'Разговор в раздевалке. ':'')+'План тренера — '+styles[now]})
       }
       stats=null
@@ -389,7 +393,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         }
       }
     }
-    if(!stats||m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
+    if(!stats||m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m,meta))
     let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
     let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0);let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
@@ -425,8 +429,10 @@ function* simulateGame(a,b,cup,meta,interactive){
       }
       // Rare minor injury (reduced by Medical Center)
       let medLvl=i===userSideIdx&&typeof v25FacilityLevel==='function'?v25FacilityLevel('med'):1
-      if(!cup&&Math.random()<0.008*clip(1-(jobScore(side.owner,'doc')-70)*.01,.6,1.4)*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.32,1-districtEffects().inj*0.02-(medLvl-1)*0.11):1)){
-        let victim=pickSlot(side,[0,2,4,4])
+      let _candInj=pickSlot(side,[0,2,4,4])
+      let _v30InjMult=(_candInj&&typeof v30InjuryRiskMult==='function')?v30InjuryRiskMult(_candInj.p,side.owner):1
+      if(!cup&&Math.random()<0.008*_v30InjMult*clip(1-(jobScore(side.owner,'doc')-70)*.01,.6,1.4)*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.32,1-districtEffects().inj*0.02-(medLvl-1)*0.11):1)){
+        let victim=_candInj
         if(victim&&!victim.red){
           victim.p.inj=1+(Math.random()<clip(.5-(mental(victim.p,4)-70)*.012,.15,.85)?1:0)
           let sw=swap(side,m,false,victim)
@@ -438,6 +444,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         let isPen=Math.random()<0.32
         let taker=pickSlot(side,[0,0,2,7]),gk=opp.xi[0]
         let chance=isPen?0.76:clip(0.11+(taker.p.r-75)*0.004,0.05,0.24)
+        if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(taker.p,gk.p,true),0.04,0.92)
         let goal=Math.random()<chance
         let kind=goal?'Гол':Math.random()<0.55?'Сейв':'Мимо'
         side.shots++;taker.sh++;side.xg+=chance;taker.xg+=chance;if(chance>=0.30)side.bigChances++
@@ -481,6 +488,7 @@ function* simulateGame(a,b,cup,meta,interactive){
     let gtype=isCorner?'после углового':quality>0.82?'в контратаке':quality<0.28?'дальним ударом':Math.random()<0.22?'головой':'с игры'
     let chance=clip(.042+.205*quality**1.85+.0032*gap+.0019*(attr(shooter.p,0)-stats[i].att)-((attr(gk.p,0)+attr(gk.p,5))/2-76)*0.0022,.022,.56)
     chance=clip(chance+(mental(shooter.p,1)-70)*(m>75?.00095:.00047)+(mental(assister.p,0)-70)*.0005-(weather==='Ветер'?.006:0),.02,.58)
+    if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(shooter.p,gk.p,false),.02,.62)
     let roll=Math.random()
     let goal=roll<chance
     if(goal){
@@ -553,6 +561,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         let mins=o.played.get(p)||0
         p.fit=clip(fresh(p)+16+recBonus-mins*(p.p==='в'?.085:o.plan.style==='press'?.28:.195),46,100)
       }
+      if(o.owner&&typeof updateStaffAttributes==='function')updateStaffAttributes(o.owner,c,{won,drew,lost:!won&&!drew})
     }
   }
   if(detail){

@@ -329,6 +329,7 @@ function* finishSeason(){
   }
   s.done=true;s.fan=clip(s.fan+(r<=s.goal?8:-8),10,100)
   let uclW=s.cups.find(x=>x.id==='ucl')?.win||'—'
+  if(typeof updateStaffAttributes==='function')updateStaffAttributes(s,mine(),{seasonEnd:true,trophy:r===1,promoted:false,relegated:false})
   s.past.unshift({awards:seasonAwards(l),year:s.year,r,league:tables[l][0].name,world:uclW,value:valuation(),winners:s.cups.map(x=>[x.title,x.win||'—'])})
   note('Финиш • '+r+' место. Чемпион — '+tables[l][0].name)
 }

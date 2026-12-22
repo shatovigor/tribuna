@@ -16,7 +16,10 @@ function duty(p){return duties[p.id]||duties[p.type]}
 function departmentList(){
  return box('Персонал • 7 должностей',btn('Рынок труда','jobMarket()')+Object.keys(duties).slice(0,7).map(id=>{
    const p=getNpcProfile(id)
-   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'<br>'+staffLine(id)+'</small>',btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
+   const key=id.replace('staff:','')
+   const ref=key==='coach'?s.coachInfo:s.staff.find(x=>x.id===key)
+   const v30Meta=typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(ref,key):''
+   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'<br>'+staffLine(id)+'</small>'+v30Meta,btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
  }).join(''))
 }
 function specialistFacts(p,ctx){
@@ -84,7 +87,9 @@ function staffCandidates(){
    const skills=[57+h%14+i*10,60+(h>>>8)%27]
    const grade=i===2?2:1
    const wage=id==='coach'?coaches[grade][2]:Math.round((skills[0]+skills[1]-100)/6)/100
-   return {id,n,grade,name:first[h%first.length]+' '+last[(n+s.year)%last.length],skills,wage,fee:Math.round(wage*800)/100}
+   const cand={id,n,grade,name:first[h%first.length]+' '+last[(n+s.year)%last.length],skills,wage,fee:Math.round(wage*800)/100}
+   if(typeof ensureStaffAttrs==='function')ensureStaffAttrs(cand,id,s.id)
+   return cand
  }))
 }
 function vacancyLocked(id){return s.id===19&&['coach','manager'].includes(id)}
@@ -95,8 +100,9 @@ function jobMarket(filter='manager'){
  const list=staffCandidates().filter(p=>p.id===filter&&p.name!==current.name&&!s.hiredStaff?.[s.year+'-'+p.n])
  modal('Рынок труда • '+s.year,'<select aria-label="Должность" onchange="jobMarket(this.value)">'+choices.map(id=>'<option value="'+id+'" '+(filter===id?'selected':'')+'>'+role(id)+'</option>').join('')+'</select>'+
    '<p>В штате • '+escapeText(current.name)+'<br>'+staffLine(filter)+' · '+fmt(filter==='coach'?coaches[s.coach][2]:current.wage)+'/тур</p>'+
+   (typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(current,filter):'')+
    (vacancyLocked(filter)?'<p>Жданов совмещает обе должности в «Темзе». Замена недоступна.</p>':'')+
-   (list.map(p=>box(escapeText(p.name),jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
+   (list.map(p=>box(escapeText(p.name),(typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(p,p.id):'')+jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
 }
 function hireCandidate(n,year){
  const p=staffCandidates()[n]
@@ -104,8 +110,8 @@ function hireCandidate(n,year){
  const coach=p.id==='coach',old=coach?s.coachInfo:s.staff.find(x=>x.id===p.id)
  if(!old||old.name===p.name||!confirm('Назначить '+p.name+' вместо '+old.name+'? Сейчас '+fmt(p.fee)+', далее '+fmt(p.wage)+' за тур.'))return
  s.hiredStaff??={};s.hiredStaff[year+'-'+n]=true
- if(coach){s.coach=p.grade;s.coachInfo={name:p.name,trust:70,mood:75,seasons:1,skills:p.skills}}
- else Object.assign(old,{name:p.name,lvl:1,wage:p.wage,mood:75,loyalty:75,skills:p.skills})
+ if(coach){s.coach=p.grade;s.coachInfo={name:p.name,trust:70,mood:75,seasons:1,skills:p.skills,age:p.age,form:p.form??65,attrs:p.attrs?{...p.attrs}:undefined,attrDelta:{},attrTrend:0,attrNote:'Новое назначение'}}
+ else Object.assign(old,{name:p.name,lvl:1,wage:p.wage,mood:75,loyalty:75,skills:p.skills,age:p.age,form:p.form??65,attrs:p.attrs?{...p.attrs}:undefined,attrDelta:{},attrTrend:0,attrNote:'Новое назначение'})
  const key=coach?'coach':'staff:'+p.id
  if(s.jobs?.[key])s.jobs[key].name=p.name
  if(s.npcChat)delete s.npcChat[key]

@@ -645,7 +645,8 @@ function openAdvancedTransfer(clubId,uid){
   if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const relMult=rel>=30?0.9:rel<=-30?1.22:1.0
-  const base=Math.round(price(pl)*relMult*10)/10
+  const _v30Mod=typeof v30TransferFeeMod==='function'?v30TransferFeeMod(pl,s,true):1
+  const base=Math.round(price(pl)*relMult*_v30Mod*10)/10
   const clause=Math.round(price(pl)*1.45*10)/10
   const loanFee=Math.max(0.2,Math.round(base*0.14*10)/10)
   const isHolding=s.holding?.ownedClubs?.includes(clubId)
@@ -664,7 +665,8 @@ function execAdvDeal(kind,clubId,uid){
   if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const isHolding=s.holding?.ownedClubs?.includes(clubId)
-  const base=Math.round(price(pl)*(rel>=30?0.9:rel<=-30?1.22:1.0)*10)/10
+  const _v30Mod=typeof v30TransferFeeMod==='function'?v30TransferFeeMod(pl,s,true):1
+  const base=Math.round(price(pl)*(rel>=30?0.9:rel<=-30?1.22:1.0)*_v30Mod*10)/10
   if(kind==='loan'){
     const fee=isHolding?0:Math.max(0.2,Math.round(base*0.14*10)/10)
     if(s.cash<fee)return toast('Недостаточно средств')

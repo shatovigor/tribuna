@@ -29,6 +29,7 @@ function seedProspects(){
  for(const p of team(19).players){
    ensurePlayerV2(p,19)
    p.r=temzaStart(p.r,p.age)
+   delete p.attrs;delete p.style;if(typeof ensurePlayerAttrs==='function')ensurePlayerAttrs(p,19)
  }
  s.v11=true
 }
@@ -60,6 +61,7 @@ function trainOne(c,o,plan,mail,ix=dayIndex(o)){
    const gain=Math.round(base*(.62+coach/200+mental(p,3)/500))
    if(light)rest.push(p.n)
    p.fit=clip(fresh(p)+delta,40,100)
+   if(typeof updatePlayerAttributesDaily==='function')updatePlayerAttributesDaily(p,c,o,topic,{light})
    if(p.age<=31&&p.r<p.pot){
      p.playXP=(p.playXP||0)+gain;points+=gain
      if(gain>lead){lead=gain;top=p.n}
