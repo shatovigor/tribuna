@@ -47,12 +47,30 @@ for j, (key, clubs) in enumerate(world):
             p.append(min(94, round(level - 10 + 12 * p[2] / top)))
         db.append([club, players])
 
-sources = ['russiapl5980', 'england6118'] + [k for k, _ in world] + ['russia1d6066']
+lower_leagues = load('lower_leagues.json')
+PYRAMIDS = []
+pyr_map = {}
+for lg in lower_leagues:
+    new_lg_idx = len(L)
+    L.append(lg['name'])
+    sizes.append(len(lg['clubs']))
+    ids.extend([new_lg_idx] * len(lg['clubs']))
+    parent_idx = lg['parent']
+    pyr_map.setdefault(parent_idx, {'country': lg['country'], 'tiers': [parent_idx], 'promo': 2})
+    pyr_map[parent_idx]['tiers'].append(new_lg_idx)
+    for cl in lg['clubs']:
+        rates.append(cl['rate'])
+        colors.append(cl['color'])
+        db.append([cl['name'], cl['players']])
+for p_idx in sorted(pyr_map.keys()):
+    PYRAMIDS.append(pyr_map[p_idx])
+
+sources = ['russiapl5980', 'england6118'] + [k for k, _ in world] + ['russia1d6066'] + [lg['key'] for lg in lower_leagues]
 sources = [re.sub(r'(\d{4})$', r'/tournament/\1/statistic/player/time/', k) for k in sources]
 print('Tribuna v2.1 DB:', len(db), 'clubs,', sum(len(c[1]) for c in db), 'players')
 
 between('<script id="data"', '</script>', '<script id="data" type="application/json">' + js(db))
-between('league=i=>', 'const coaches=', f"""L={js(L)},leagueIDs={js(ids)},sizes={js(sizes)},league=i=>leagueIDs[i],rounds=i=>2*(sizes[league(i)]-1+sizes[league(i)]%2)
+between('league=i=>', 'const coaches=', f"""L={js(L)},leagueIDs={js(ids)},sizes={js(sizes)},PYRAMIDS={js(PYRAMIDS)},league=i=>(typeof s!=='undefined'&&s&&s.leagueOf&&s.leagueOf[i]!=null)?s.leagueOf[i]:leagueIDs[i],rounds=i=>{{let n=(typeof s!=='undefined'&&s&&s.clubs?teams(league(i)).length:sizes[league(i)])||16;return 2*(n-1+n%2)}}
 const sources={js(sources)},colors={js(colors)},rates={js(rates)}
 """)
 
@@ -95,7 +113,7 @@ between('function finish()', 'function fixture()', read('cups.js') + '\n')
 
 h = h.replace(
     "const cost=()=>sum(mine().players.map(wage))+coaches[s.coach][2]+.12+s.seat*.005",
-    "const cost=()=>sum(mine().players.map(wage))+(s.staff?sum(s.staff.map(x=>x.wage)):0)+coaches[s.coach][2]+.12+s.seat*.005+(typeof districtEffects==='function'?districtEffects().maint:0)"
+    "const cost=()=>sum(mine().players.map(wage))+(s.staff?sum(s.staff.map(x=>x.wage)):0)+coaches[s.coach][2]+.12+s.seat*.005+(typeof districtEffects==='function'?districtEffects().maint:0)+(typeof v25FacilityUpkeep==='function'?v25FacilityUpkeep():0)"
 )
 
 h = (h
@@ -104,6 +122,8 @@ h = (h
     .replace('for(let j of [0,1])', 'for(let j=0;j<L.length;j++)')
     .replace('let [a,b,x,y,names]=pair,result=', """s.plan=null
 tickDistrict()
+if(typeof tickFinancesV25==='function')tickFinancesV25()
+if(typeof tickTransferMarketV25==='function')tickTransferMarketV25()
 if(!pair){note('Свободный тур • восстановление');for(let p of mine().players)p.fit=100;if(s.week===rounds(s.id))finish();render();return}
 let [a,b,x,y,names]=pair,result=""")
     .replace("let crowd=Math.round(s.seat*1000*clip(.43+s.fan*.009-(s.ticket-20)*.014,.18,1))",
@@ -119,20 +139,20 @@ DLR = chr(36)
 h = (h
     .replace('onclick="advance()"', 'onclick="nextRound()"')
     .replace('Кубок двух лиг', 'континентальный кубок')
-    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение']")
-    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈']")
+    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь']")
+    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈','◷']")
     .replace(
-        "tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:19px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈'][i]+'</span>'+t+'</button>').join('')",
-        "[0,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===5?'<label>Команда</label>':idx===9?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
+        "tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:19px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷'][i]+'</span>'+t+'</button>').join('')",
+        "[0,13,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===5?'<label>Команда</label>':idx===9?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
     )
-    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage][page]()')
+    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage][page]()')
     .replace(":'Сезон завершён • '+rank()+' место'", ":s.done?'Сезон завершён • '+rank()+' место':'Свободный тур'")
     .replace('<label>' + DLR + '{L[l]}</label>', '<label>' + DLR + '{L[l]}' + DLR + "{s.id===19?'　/　Юрга • Кемеровская область':''}</label>")
     .replace("grid(box('Повестка владельца'", "weekDesk()+dashboard()+grid(box('Повестка владельца'")
 )
 
 h = (h
-    .replace("return tbl('Игрок|Сила|'", "let count=a.length;if(buy)a=a.slice(0,100);return (buy?'<small>Найдено '+count+' • показаны первые 100. Уточните имя или клуб.</small>':'')+tbl('Игрок|Сила|Свежесть|'")
+    .replace("return tbl('Игрок|Сила|'", "let count=a.length;if(buy)a=a.slice(0,100);return (buy&&typeof incomingOffersPanel==='function'?incomingOffersPanel():'')+(buy?'<small>Найдено '+count+' • показаны первые 100. Уточните имя или клуб.</small>':'')+tbl('Игрок|Сила|Свежесть|'")
     .replace("'<span class=\"chip\">'+p.p.toUpperCase()+'</span> '+p.n", "'<span class=\"chip\">'+p.p.toUpperCase()+'</span> <a href=\"#\" onclick=\"event.preventDefault();playerModal('+c.i+','+p.uid+')\">'+p.n+'</a>'+(p.academy?' <small class=\"green\">★В</small>':'')")
     .replace("p.r+'</b></td><td>'", "p.r+'</b></td><td>'+Math.round(fresh(p))+'%</td><td>'")
     .replace("s.cash<price(p)||", "!afford(p)||")
@@ -146,7 +166,7 @@ h = (h
 between(
     'function standings(){',
     'try{s=JSON.parse(localStorage',
-    read('district.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
+    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
 )
 
 v2_css = """
@@ -257,5 +277,5 @@ h = h.replace("из '+rounds(s.id)}</small>", "из '+rounds(s.id)}" + '$' + "{I
 h = h.replace('</h1></div><button class="primary" onclick="nextRound()">' + '$' + "{s.done?'Новый сезон':'Сыграть тур'}　→</button></header>", '</h1></div></div>' + '$' + "{IS_GUEST?('<button class=\"primary\" onclick=\"guestSubmitTurn()\" '+(guestState.ready||s.done?'disabled':'')+'>'+(guestState.ready?(guestState.meta?.autoAdvance?'⏳ Расчёт тура…':'✓ Ход отправлен'):(guestState.meta?.autoAdvance?'Сыграть тур →':'Подтвердить ход →'))+'</button>'):('<button class=\"primary\" onclick=\"nextRound()\">'+(s.done?'Новый сезон':'Сыграть тур')+'　→</button>')}</header>")
 h = h.replace('</script></html>', read('desktop.js') + '\n</script></html>')
 Path('Owner.html').write_text(h, encoding='utf8')
-print('Successfully built Owner.html v2.4 (', len(h), 'bytes)')
+print('Successfully built Owner.html v2.5 (', len(h), 'bytes)')
 

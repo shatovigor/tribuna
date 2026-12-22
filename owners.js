@@ -75,16 +75,23 @@ function ownerDesk(){
    return box('Сетевая игра • Второй владелец'+(auto?' • Автономный режим':''),
      row(escapeText(mine().name)+(m.mode==='shared'?' (совместно)':''),status)+
      '<div class="row wrap">'+
-     (s.done?'<small>Сезон завершён — ждём ведущего для старта нового сезона</small>':guestState.ready?btn('🔄 Проверить обновление','guestRefresh()'):'<button class="primary" onclick="guestSubmitTurn()">'+(auto?'Сыграть тур →':'Подтвердить ход →')+'</button>')+
+     (m.simPaused?'<div class="banner" style="width:100%;padding:6px 10px;border-radius:8px;margin-bottom:6px"><b>⏸ Симуляция остановлена ('+escapeText(m.pausedBy||'Пауза')+')</b></div>':'')+
+      (m.h2hLock?'<div class="dilemma-box" style="width:100%;padding:6px 10px;border-radius:8px;margin-bottom:6px"><b>⚔ Очный матч владельцев: '+escapeText(m.h2hLock.label)+' — симуляция остановлена на превью</b></div>':'')+
+      (s.done?'<small>Сезон завершён — ждём ведущего для старта нового сезона</small>':guestState.ready?btn('🔄 Проверить обновление','guestRefresh()'):'<button class="primary" onclick="guestSubmitTurn()" '+(m.simPaused?'disabled':'')+'>'+(auto?'Сыграть тур →':'Подтвердить ход →')+'</button>')+
+      btn(m.simPaused?'▶ Возобновить':'⏸ Остановить / Пауза','guestTogglePause()')+
      replayBtns+'</div>')
  }
  const o=s.second
- if(!o)return box('Владельцы',row('Одиночная карьера',btn('Добавить владельца','chooseOwner()')))
+ if(!o)return box('Владельцы и Холдинг',row('Одиночная карьера • Клубов в холдинге: '+(s.holding?.ownedClubs?.length||1),'<div class="row wrap" style="gap:5px">'+btn('Холдинг / Мои клубы','openHoldingModal()')+btn('Добавить владельца (до 10)','chooseOwner()')+'</div>'))
  const remote=['net','shared'].includes(o.mode)
  return box(ownerModes[o.mode],row(escapeText(team(o.id).name),o.id===s.id?'Общее управление':fmt(o.cash))+
  (o.last?'<p class="mini">'+escapeText(o.last)+'</p>':'')+'<div class="row wrap">'+
  (s.done?'':o.mode==='ai'?'<small>ИИ самостоятельно готовится к туру</small>':o.ready?'<b class="green">Ход принят</b>':remote?btn(session24?'Данные комнаты':'Открыть комнату','openRoom()'):btn('Ход второго владельца','localTurn()'))+
- (remote?btn('Автономные туры: '+(o.autoAdvance?'ВКЛ':'ВЫКЛ'),'toggleAutoAdvance()'):'')+
+ (s.simControl?.paused?'<div class="banner" style="width:100%;padding:6px 10px;border-radius:8px;margin:4px 0"><b>⏸ Симуляция остановлена ('+escapeText(s.simControl.pausedBy||'Пауза')+')</b></div>':'')+
+  (remote?btn('Автономные туры: '+(o.autoAdvance?'ВКЛ':'ВЫКЛ'),'toggleAutoAdvance()'):'')+
+  btn(s.simControl?.paused?'▶ Возобновить':'⏸ Остановить / Пауза','toggleSimPause("Ведущий")')+
+  btn('Владельцы ('+(1+getAllHumanOwners().length)+'/10)','openMultiOwnersModal()')+
+  btn('Холдинг ('+(s.holding?.ownedClubs?.length||1)+')','openHoldingModal()')+
  (session24?btn('Закрыть комнату','closeRoom()'):'')+btn('Завершить совместную игру','removeOwner()')+'</div>')
 }
 
@@ -108,6 +115,14 @@ async function toggleAutoAdvance(force){
 function runAutoAdvanceRound(){
  const o=s&&s.second
  if(!o||!o.autoAdvance||s.done||roundFlow)return false
+ if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция на паузе ('+(s.simControl?.pausedBy||'Пауза')+')');return false}
+ const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
+ if(h2h&&!isH2HConfirmed(h2h)){
+   s.simControl.h2hLock=h2h
+   if(typeof showHeadToHeadPreview==='function')showHeadToHeadPreview(h2h)
+   if(session24)roomRequest('meta',undefined,undefined,buildGuestMeta()).catch(()=>{})
+   return false
+ }
  if(typeof stopLive==='function')stopLive()
  if(o.id===s.id&&o.ready&&o.move)s.plan={...o.move,source:'Совладелец',reason:'Совместное управление'}
  else if(!s.plan)s.plan=opponent()?localPlan(mine(),opponent()):(typeof staff==='function'?staff():null)
@@ -200,7 +215,15 @@ function buildGuestSnapshot(){
 
 function buildGuestMeta(){
  const o=s.second
- return {week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance}
+ const rs=typeof getReadinessSummary==='function'?getReadinessSummary():{ready:o.ready?1:0,total:2}
+ const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
+ return {
+   week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
+   hostClubId:s.id,hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
+   simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
+   hostReady:!!(s.simControl?.hostReady),readyCount:rs.ready,totalOwners:rs.total,
+   h2hLock:h2h&&!isH2HConfirmed(h2h)?h2h:null
+ }
 }
 
 function localTurn(){
@@ -656,4 +679,183 @@ function guestLogout(){
  guestState.code=''
  try{sessionStorage.removeItem('tribuna_guest_code')}catch{}
  showGuestLogin()
+}
+
+
+// === V2.5 PILLARS 7 & 8: UP TO 10 HUMAN OWNERS, UNIVERSAL PAUSE, CONFIRMATION & H2H PREVIEW STOP ===
+function getAllHumanOwners(){
+  if(!s)return []
+  if(!Array.isArray(s.owners))s.owners=[]
+  if(s.second&&!s.owners.includes(s.second)){
+    s.second.slotId=s.second.slotId||1
+    s.owners.unshift(s.second)
+  }
+  return s.owners.filter(Boolean).slice(0,9)
+}
+
+function addExtraOwner(name,clubId,mode='net'){
+  if(!s)return null
+  const list=getAllHumanOwners()
+  if(list.length>=9){toast('Максимум 10 владельцев (Ведущий + 9 гостей)');return null}
+  if(clubId===s.id||list.some(o=>o.id===clubId)){toast('Этот клуб уже занят другим владельцем');return null}
+  const usedSlots=new Set(list.map(o=>o.slotId))
+  let slotId=1;while(usedSlots.has(slotId)&&slotId<=9)slotId++
+  const o={slotId,name:name||('Владелец #'+(slotId+1)),mode,id:clubId,ready:false,move:null,cash:Math.max(4,Math.round((rates[clubId]-55)*1.2*10)/10),last:'',autoAdvance:false}
+  ensureSecondProfile(o)
+  s.owners.push(o)
+  if(!s.second)s.second=o
+  const lg=league(clubId)
+  if(s.activeLeagues&&!s.activeLeagues.includes(lg))s.activeLeagues.push(lg)
+  saveCareer()
+  return o
+}
+
+function removeExtraOwner(slotId){
+  if(!Array.isArray(s.owners))return
+  s.owners=s.owners.filter(o=>o&&o.slotId!==slotId)
+  if(s.second&&s.second.slotId===slotId)s.second=s.owners[0]||null
+  saveCareer();render()
+}
+
+function acceptCommitForSlot(slotId,commit){
+  const list=getAllHumanOwners()
+  const o=list.find(x=>x.slotId===slotId)||(slotId===1?s.second:null)
+  if(!o)return false
+  if(o===s.second){acceptCommit(commit);return true}
+  if(o.ready||s.done||!commit||!commit.profile||!Array.isArray(commit.squad))return false
+  ensureSecondProfile(o)
+  for(const k of SECOND_PROFILE_KEYS)if(commit.profile[k]!==undefined)o[k]=cloneData(commit.profile[k])
+  o.move=commit.move||{formation:shapes[0],style:'balance',rotation:1,load:0,ticket:24,academy:0}
+  o.ready=true
+  saveCareer()
+  return true
+}
+
+function getReadinessSummary(){
+  const guests=getAllHumanOwners()
+  const total=1+guests.length
+  const hostR=!!(s?.simControl?.hostReady)
+  const ready=(hostR?1:0)+guests.filter(o=>o.ready||o.mode==='ai').length
+  return {ready,total,hostReady:hostR,allReady:guests.every(o=>o.ready||o.mode==='ai')}
+}
+
+function isSimPaused(){
+  return !!(s?.simControl?.paused)
+}
+
+async function toggleSimPause(actorLabel='Ведущий',force){
+  if(!s)return false
+  s.simControl??={paused:false,pausedBy:'',hostReady:false,h2hLock:null}
+  const next=typeof force==='boolean'?force:!s.simControl.paused
+  s.simControl.paused=next
+  s.simControl.pausedBy=next?(actorLabel||'Ведущий'):''
+  if(next)s.simControl.hostReady=false
+  saveCareer()
+  if(session24){
+    try{await roomRequest('pause',undefined,undefined,{paused:next,by:s.simControl.pausedBy})}catch{}
+  }
+  render()
+  toast(next?('Симуляция остановлена ('+s.simControl.pausedBy+')'):'Симуляция возобновлена — подтвердите готовность')
+  return next
+}
+
+async function guestTogglePause(){
+  if(!IS_GUEST||!guestState.code)return
+  const next=!(guestState.meta?.simPaused)
+  try{
+    const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true,pause:{paused:next,by:mine().name||'Гость'}})})
+    if(res.ok){
+      const d=await res.json()
+      guestState.meta=d.meta||guestState.meta
+      render()
+      toast(next?'Симуляция поставлена на паузу':'Пауза снята')
+    }
+  }catch{}
+}
+
+function detectHeadToHeadMatch(){
+  if(!s||s.done)return null
+  const humanClubs=[{clubId:s.id,owner:'Ведущий',slotId:0}]
+  for(const o of getAllHumanOwners()){
+    if(o.mode!=='ai'&&o.id!==s.id)humanClubs.push({clubId:o.id,owner:o.name||('Владелец #'+(o.slotId+1)),slotId:o.slotId})
+  }
+  if(humanClubs.length<2)return null
+  const ids=new Set(humanClubs.map(h=>h.clubId))
+  // Check League matches this week
+  for(let lg=0;lg<L.length;lg++){
+    const roundPairs=s.draw?.[lg]?.[s.week]||[]
+    for(const pair of roundPairs){
+      if(ids.has(pair[0])&&ids.has(pair[1])&&pair[0]!==pair[1]){
+        return {
+          key:'lg:'+s.year+':'+s.week+':'+pair[0]+':'+pair[1],
+          a:pair[0],b:pair[1],comp:L[lg],
+          label:team(pair[0]).name+' vs '+team(pair[1]).name+' ('+L[lg]+', тур '+(s.week+1)+')',
+          confirmedBy:{}
+        }
+      }
+    }
+  }
+  return null
+}
+
+function isH2HConfirmed(h2h){
+  if(!h2h)return true
+  const conf=s?.simControl?.h2hConfirmed
+  return !!(conf&&conf.key===h2h.key&&conf.host&&conf.guest)
+}
+
+function confirmH2HReady(role='both'){
+  const h2h=detectHeadToHeadMatch()
+  if(!h2h)return true
+  s.simControl??={paused:false,pausedBy:'',hostReady:false,h2hLock:null}
+  if(!s.simControl.h2hConfirmed||s.simControl.h2hConfirmed.key!==h2h.key){
+    s.simControl.h2hConfirmed={key:h2h.key,host:false,guest:false}
+  }
+  if(role==='host'||role==='both')s.simControl.h2hConfirmed.host=true
+  if(role==='guest'||role==='both')s.simControl.h2hConfirmed.guest=true
+  if(isH2HConfirmed(h2h)){
+    s.simControl.h2hLock=null
+    if(D.open)D.close()
+    toast('Обе стороны подтвердили очный матч — можно начинать!')
+  }
+  saveCareer()
+  return isH2HConfirmed(h2h)
+}
+
+function showHeadToHeadPreview(h2h){
+  if(!h2h)return
+  const conf=(s.simControl?.h2hConfirmed?.key===h2h.key)?s.simControl.h2hConfirmed:{host:false,guest:false}
+  modal('⚔ Очный матч владельцев — симуляция остановлена на превью',
+    '<div class="dilemma-box" style="padding:10px;border-radius:10px"><b>'+escapeText(h2h.label)+'</b><br><small>Автоматическая симуляция и автономные туры остановлены. Оба владельца могут скорректировать тактику и состав, после чего подтвердить готовность к стартовому свистку.</small></div>'+
+    grid(
+      box(team(h2h.a).name,'<small>Хозяева • Рейтинг '+rates[h2h.a]+'</small><br><b>'+(conf.host?'✓ Готов':'⏳ Ожидание подтверждения')+'</b>'),
+      box(team(h2h.b).name,'<small>Гости • Рейтинг '+rates[h2h.b]+'</small><br><b>'+(conf.guest?'✓ Готов':'⏳ Ожидание подтверждения')+'</b>')
+    )+
+    '<div class="row wrap" style="margin-top:10px;gap:6px">'+
+      btn('Подтвердить (Ведущий)','confirmH2HReady("host");showHeadToHeadPreview(detectHeadToHeadMatch())',conf.host)+
+      btn('Подтвердить (Гость)','confirmH2HReady("guest");showHeadToHeadPreview(detectHeadToHeadMatch())',conf.guest)+
+      '<button class="primary" onclick="confirmH2HReady(\'both\');nextRound()">Подтвердить оба и начать матч →</button>'+
+    '</div>'
+  )
+}
+
+function openMultiOwnersModal(){
+  const guests=getAllHumanOwners()
+  const rs=getReadinessSummary()
+  const lgOpts=L.map((n,i)=>'<option value="'+i+'">'+n+'</option>').join('')
+  const rows=guests.map(o=>row(
+    '<b>Слот '+o.slotId+' • '+escapeText(o.name||('Владелец #'+(o.slotId+1)))+'</b> — '+club(o.id)+'<small>'+L[league(o.id)]+' • '+(o.ready?'<span class="green">✓ Готов</span>':'⏳ Ждём ход')+'</small>',
+    btn('Удалить','removeExtraOwner('+o.slotId+');D.close()')
+  )).join('')||'<p class="mini">Пока подключён только ведущий.</p>'
+  modal('Сетевые и локальные владельцы ('+(1+guests.length)+'/10) • Готовы '+rs.ready+'/'+rs.total,
+    '<p class="mini">В одной игре может участвовать до 10 владельцев (Ведущий + до 9 гостей из любых стран и дивизионов). Каждый владелец может нажать «Пауза», а очные матчи автоматически останавливаются на превью.</p>'+
+    rows+
+    (guests.length<9?('<h4 style="margin-top:10px">Добавить владельца</h4><div class="row wrap" style="gap:6px"><input id="newOwnerName" placeholder="Имя владельца" value="Владелец #'+(guests.length+2)+'"><select id="newOwnerLg" onchange="fillNewOwnerClubs(this.value)">'+lgOpts+'</select><select id="newOwnerClub"></select><button class="primary" onclick="addExtraOwner($(\'#newOwnerName\').value,+$(\'#newOwnerClub\').value,\'net\');D.close();render()">Добавить</button></div>'):'')
+  )
+  if(guests.length<9)fillNewOwnerClubs(0)
+}
+function fillNewOwnerClubs(lgIdx){
+  const el=$('#newOwnerClub');if(!el)return
+  const taken=new Set([s.id,...getAllHumanOwners().map(o=>o.id)])
+  el.innerHTML=teams(Number(lgIdx)).filter(c=>!taken.has(c.i)).map(c=>'<option value="'+c.i+'">'+escapeText(c.name)+'</option>').join('')
 }

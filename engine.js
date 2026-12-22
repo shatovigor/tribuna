@@ -181,7 +181,7 @@ function lineup(c,plan){
     let p=left.splice(idx,1)[0]
     xi.push({p,pos,k,j,total:need[k],y:(j+1)/(need[k]+1),base:value(p)-(pos===p.p?0:8),on:0,off:0,red:false,yc:0,g:0,a:0,xg:0,sh:0,sot:0,kp:0,tk:0,sv:0,rate:6.5})
   }
-  return {c,xi,bench:left,used:[],plan,subs:[],played:new Map(),shots:0,sot:0,xg:0,ball:0,score:0,corners:0,fouls:0,yc:0,rc:0,saves:0,passes:0,passOk:0,mom:0,vipBoost:0}
+  return {c,xi,bench:left,used:[],plan,subs:[],played:new Map(),shots:0,sot:0,xg:0,ball:0,score:0,corners:0,fouls:0,yc:0,rc:0,saves:0,passes:0,passOk:0,bigChances:0,tackles:0,interceptions:0,mom:0,vipBoost:0}
 }
 function activeSlots(side){return side.xi.filter(t=>!t.red)}
 function swap(side,m,forceAcademy=false){
@@ -212,14 +212,17 @@ function strength(side,m){
   let eff=isUser&&typeof districtEffects==='function'?districtEffects():{atm:0,fatigue:0,inj:0,acad:0,rep:0,income:0}
   let coachBonus=isUser?(coaches[s.coach][1]+(s.coachInfo?((s.coachInfo.trust-60)*0.03):0)):0
   let philAtk=isUser&&s.phil?((s.phil.attack-50)*0.045):0
-  let fatigueMult=isUser?Math.max(0.7,1-eff.fatigue*0.01):1
+  let facBase=isUser&&typeof v25FacilityLevel==='function'?v25FacilityLevel('base'):1
+  let fatigueMult=isUser?Math.max(0.62,1-eff.fatigue*0.01-(facBase-1)*0.045):1
+  const idealPos=['в','з','п','н']
   for(let t of side.xi){
     if(t.red)continue
     let fMult=(t.p.focus==='phys'?0.86:1)*fatigueMult
     let fBonus=t.p.focus==='att'&&t.k>=2?0.9:t.p.focus==='def'&&t.k<=1?0.9:t.p.focus==='pass'&&t.k===2?0.9:0
     let capBonus=(isUser&&s.roles&&s.roles.cap===t.p.uid)?1.2:0
     let fatigue=(m-t.on)*(style==='press'?.092:.052)*(t.k?1:.15)*fMult*(1+(t.p.r-attr(t.p,5))*.012)
-    l[t.k]+=t.base+(attr(t.p,[1,4,1,0][t.k])-t.p.r)*.2+(attr(t.p,3)-t.p.r)*.08+fBonus+capBonus-fatigue;n[t.k]++
+    let oopPen=t.p.p===idealPos[t.k]?0:(t.k===0||t.p.p==='в'?9:3.2)
+    l[t.k]+=t.base+(attr(t.p,[1,4,1,0][t.k])-t.p.r)*.2+(attr(t.p,3)-t.p.r)*.08+fBonus+capBonus-fatigue-oopPen;n[t.k]++
   }
   let activeCount=n[0]+n[1]+n[2]+n[3]
   let redPenalty=(11-activeCount)*5.5
@@ -270,7 +273,10 @@ const COMM_MISS=['Мяч проходит рядом со штангой','Вы�
 const COMM_WOOD=['ШТАНГА! Звенит каркас ворот!','ПЕРЕКЛАДИНА! Буквально сантиметров не хватило!']
 
 function match(a,b,cup=false,meta=null){
-  let A=team(a),B=team(b),user=[a,b].includes(s.id),secondSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id)),detail=user||secondSide
+  let A=team(a),B=team(b),user=[a,b].includes(s.id)
+  let humanOwnersHit=(typeof getAllHumanOwners==='function'?getAllHumanOwners():(s.second?[s.second]:[])).filter(o=>o&&o.id!==s.id&&(o.id===a||o.id===b))
+  let secondSide=humanOwnersHit.length>0||!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id)),detail=user||secondSide
+  let derbyHeat=(typeof getClubRelation==='function'&&getClubRelation(a,b)<=-25)?1.22:1
   for(let p of A.players)ensurePlayerV2(p,a)
   for(let p of B.players)ensurePlayerV2(p,b)
   let sides=[A,B].map((c,i)=>lineup(c,c===mine()&&s.plan&&!cup?s.plan:c.i===s.second?.id&&c!==mine()&&(cup?s.second.cupPlan:s.second.move)?.formation?(cup?s.second.cupPlan:s.second.move):localPlan(c,i?A:B)))
@@ -290,19 +296,21 @@ function match(a,b,cup=false,meta=null){
         }
       }
     }
-    if(m===1||m%5===1||[46,56,64,72,80,86].includes(m))stats=sides.map(o=>strength(o,m))
-    let homeEdge=cup?0:(1.65+(stats[0].atm||0)*0.12)
+    if(m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
+    let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
+    let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
     let i=Math.random()<possProb?0:1
     let side=sides[i],opp=sides[1-i],style=side.plan.style,against=opp.plan.style
     side.ball++
     let pCnt=3+Math.floor(Math.random()*5)
-    let passAcc=clip(0.74+(stats[i].mid-72)*0.0045+(style==='control'?0.05:style==='counter'?-0.04:0),0.64,0.92)
+    let tactEdge=(style==='control'&&against==='counter'?0.03:style==='control'&&against==='press'?-0.035:style==='counter'&&against==='press'?0.025:0)
+    let passAcc=clip(0.74+(stats[i].mid-72)*0.0045+(style==='control'?0.05:style==='counter'?-0.04:0)+tactEdge,0.62,0.93)
     side.passes+=pCnt;side.passOk+=Math.round(pCnt*passAcc)
     momentum=clip(momentum*0.86+(i===0?8:-8),-60,60)
 
     // Fouls & Cards
-    let foulChance=0.058+(against==='press'?0.022:0)
+    let foulChance=(0.058+(against==='press'?0.022:0))*derbyHeat
     if(Math.random()<foulChance){
       opp.fouls++
       let fouler=pickSlot(opp,[0,4,4,1])
@@ -322,7 +330,8 @@ function match(a,b,cup=false,meta=null){
         }
       }
       // Rare minor injury (reduced by Medical Center)
-      if(!cup&&Math.random()<0.008*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.45,1-districtEffects().inj*0.02):1)){
+      let medLvl=i===userSideIdx&&typeof v25FacilityLevel==='function'?v25FacilityLevel('med'):1
+      if(!cup&&Math.random()<0.008*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.32,1-districtEffects().inj*0.02-(medLvl-1)*0.11):1)){
         let victim=pickSlot(side,[0,2,4,4])
         if(victim&&!victim.red){
           victim.p.inj=1+Math.floor(Math.random()*2)
@@ -337,7 +346,7 @@ function match(a,b,cup=false,meta=null){
         let chance=isPen?0.76:clip(0.11+(taker.p.r-75)*0.004,0.05,0.24)
         let goal=Math.random()<chance
         let kind=goal?'Гол':Math.random()<0.55?'Сейв':'Мимо'
-        side.shots++;taker.sh++;side.xg+=chance;taker.xg+=chance
+        side.shots++;taker.sh++;side.xg+=chance;taker.xg+=chance;if(chance>=0.30)side.bigChances++
         if(goal||kind==='Сейв'){side.sot++;taker.sot++}
         if(kind==='Сейв'){opp.saves++;gk.sv++}
         if(goal){side.score++;taker.g++;if(!cup&&side.c===mine())names.push(taker.p.n);momentum=i===0?45:-45}
@@ -345,7 +354,7 @@ function match(a,b,cup=false,meta=null){
         let gtype=isPen?'с пенальти':'со штрафного'
         if(detail){
           let idx=side.xi.indexOf(taker)
-          shots.push({m,i,x:i===0?sx:100-sx,y:sy,xg:chance,kind,name:taker.p.n,gtype})
+          shots.push({m,i,x:sx,y:sy-50,xg:chance,kind,goal,sot:goal||kind==='Сейв',name:taker.p.n,gtype})
           events.push({m,type:goal?'goal':kind==='Сейв'?'save':'miss',i,idx,name:taker.p.n,kind,gtype,chance,score:[sides[0].score,sides[1].score],lane:sy>50?1:-1,target:(Math.random()-.5)*5.6,from:Math.max(1,idx),quality:isPen?0.95:0.75,key:goal||isPen||kind==='Сейв',has3d:true,text:(isPen?'ПЕНАЛЬТИ! ':'Опасный штрафной! ')+taker.p.n+' ('+side.c.name+') бьёт '+gtype+' — '+(goal?'ГОЛ! ('+sides[0].score+':'+sides[1].score+')':kind==='Сейв'?pick(COMM_SAVE):pick(COMM_MISS))})
         }
         continue
@@ -353,9 +362,11 @@ function match(a,b,cup=false,meta=null){
     }
 
     // Tackle / Interception
-    if(Math.random()<0.11){
+    if(Math.random()<(against==='press'?0.15:0.11)*derbyHeat){
       let defSlot=pickSlot(opp,[0,5,3,1])
       defSlot.tk++
+      opp.tackles++
+      if(Math.random()<0.44)opp.interceptions++
     }
 
     // Open-play attack & shot
@@ -381,7 +392,7 @@ function match(a,b,cup=false,meta=null){
     let saved=!goal&&!wood&&Math.random()<.47
     let kind=goal?'Гол':wood?'Штанга':saved?'Сейв':'Мимо'
 
-    side.shots++;shooter.sh++;side.xg+=chance;shooter.xg+=chance
+    side.shots++;shooter.sh++;side.xg+=chance;shooter.xg+=chance;if(chance>=0.30)side.bigChances++
     if(assister!==shooter&&quality>0.45)assister.kp++
     if(goal||saved){side.sot++;shooter.sot++}
     if(saved){opp.saves++;gk.sv++;if(Math.random()<0.35)side.corners++}
@@ -453,13 +464,18 @@ function match(a,b,cup=false,meta=null){
         style:o.plan.style,form:o.plan.formation,subs:o.subs,shots:o.shots,sot:o.sot,
         ball:Math.round(100*o.ball/totBall),xg:o.xg,score:o.score,
         corners:o.corners,fouls:o.fouls,yc:o.yc,rc:o.rc,saves:o.saves,
+        bigChances:o.bigChances||0,passes:o.passes||0,tackles:o.tackles||0,interceptions:o.interceptions||0,
         passAcc:o.passes?Math.round(100*o.passOk/o.passes):78
       }))
     }
     if(user)s.last=rec
     if(secondSide){
-      if(cup)s.second.cupLast=rec
-      else s.second.lastMatch=rec
+      if(humanOwnersHit.length){
+        for(let ho of humanOwnersHit){if(cup)ho.cupLast=rec;else ho.lastMatch=rec}
+      }else if(s.second){
+        if(cup)s.second.cupLast=rec
+        else s.second.lastMatch=rec
+      }
     }
   }
   return [sides[0].score,sides[1].score,names]

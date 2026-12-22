@@ -92,6 +92,7 @@ function ensureV2(){
   ensureRoles()
   if(typeof ensureSecondProfile==='function'&&s.second)ensureSecondProfile(s.second)
   if((!Array.isArray(s.cups)||!s.cups.length)&&typeof initCups==='function')initCups()
+  if(typeof ensureV25==='function')ensureV25()
   s.v2=true
   s.v21=true
 }
@@ -108,6 +109,8 @@ function promoteYouth(idx){
 
 function seasonProgression(){
   if(typeof returnLoansEndOfSeason==='function')returnLoansEndOfSeason()
+  if(typeof recordSeasonArchiveAndCareers==='function')recordSeasonArchiveAndCareers()
+  if(typeof applyPromotionsAndRelegations==='function')applyPromotionsAndRelegations()
   let eff=typeof districtEffects==='function'?districtEffects():{acad:0,growth:0}
   let grown=0,expiring=0
   for(let c of s.clubs){
@@ -117,7 +120,6 @@ function seasonProgression(){
       let st=pst(p)
       p.age=(p.age||24)+1
       if(c===mine()&&p.r>(p.seasonBase??p.r))grown++
-      if(p.age>=33)p.r=Math.max(Math.min(p.r,52),p.r-(p.age>=36?2:1))
       delete p.seasonBase
       if(c===mine()&&p.contract<=s.year+1)expiring++
       p.st=ST_EMPTY();p.goals=0;p.byLeague={};p.fit=100;p.inj=0
@@ -250,7 +252,7 @@ function clubModal(clubIdx){
 }
 
 function statsPage(){
-  let subBtns=['Игроки клуба','Лидеры лиги','Все клубы (372)','Турниры и рейтинги'].map((t,i)=>'<button class="'+(statsSub===i?'primary':'')+'" onclick="statsSub='+i+';render()">'+t+'</button>').join('')
+  let subBtns=['Игроки клуба','Лидеры лиги','Все клубы ('+s.clubs.length+')','Турниры и рейтинги','Архив сезонов'].map((t,i)=>'<button class="'+(statsSub===i?'primary':'')+'" onclick="statsSub='+i+';render()">'+t+'</button>').join('')
   let nav='<div class="row wrap" style="margin-bottom:12px;gap:6px">'+subBtns+'</div>'
 
   if(statsSub===0){
@@ -276,9 +278,20 @@ function statsPage(){
     let topG=allP.slice().sort((a,b)=>(b.p.byLeague?.[statsLeague]||b.st.g)-(a.p.byLeague?.[statsLeague]||a.st.g)||b.p.r-a.p.r).slice(0,15)
     let topA=allP.slice().sort((a,b)=>b.st.a-a.st.a||b.st.kp-a.st.kp||b.p.r-a.p.r).slice(0,15)
     let topR=allP.filter(x=>x.st.apps>0).sort((a,b)=>b.st.avg-a.st.avg).slice(0,15)
+    let topGA=allP.slice().sort((a,b)=>(b.st.g+b.st.a)-(a.st.g+a.st.a)||b.p.r-a.p.r).slice(0,12)
+    let topXG=allP.slice().sort((a,b)=>b.st.xg-a.st.xg||b.p.r-a.p.r).slice(0,12)
+    let topGK=allP.filter(x=>x.p.p==='в').sort((a,b)=>(b.c.st?.cs||0)-(a.c.st?.cs||0)||b.st.sv-a.st.sv).slice(0,10)
+    let topMin=allP.slice().sort((a,b)=>b.st.mins-a.st.mins).slice(0,10)
+    let topCards=allP.slice().sort((a,b)=>(b.st.yc+b.st.rc*3)-(a.st.yc+a.st.rc*3)).slice(0,10)
     return nav+box('Лига: '+sel,grid(
       '<div><h3>Бомбардиры</h3>'+tbl('Игрок|Клуб|Г|xG',rowsHtml(topG.map(x=>'<a href="#" onclick="event.preventDefault();playerModal('+x.c.i+','+x.p.uid+')">'+escapeText(x.p.n)+'</a>|'+escapeText(x.c.name)+'|<b>'+(x.p.byLeague?.[statsLeague]||x.st.g)+'</b>|'+x.st.xg.toFixed(2))))+'</div>',
       '<div><h3>Ассистенты</h3>'+tbl('Игрок|Клуб|П|КП',rowsHtml(topA.map(x=>'<a href="#" onclick="event.preventDefault();playerModal('+x.c.i+','+x.p.uid+')">'+escapeText(x.p.n)+'</a>|'+escapeText(x.c.name)+'|<b>'+x.st.a+'</b>|'+x.st.kp)))+'</div>'
+    )+grid(
+      '<div><h3 style="margin-top:12px">Гол + Пас</h3>'+tbl('Игрок|Клуб|Г+П|xG',rowsHtml(topGA.map(x=>'<a href="#" onclick="event.preventDefault();playerModal('+x.c.i+','+x.p.uid+')">'+escapeText(x.p.n)+'</a>|'+escapeText(x.c.name)+'|<b>'+(x.st.g+x.st.a)+'</b>|'+x.st.xg.toFixed(2))))+'</div>',
+      '<div><h3 style="margin-top:12px">Лидеры по xG</h3>'+tbl('Игрок|Клуб|xG|Удары',rowsHtml(topXG.map(x=>'<a href="#" onclick="event.preventDefault();playerModal('+x.c.i+','+x.p.uid+')">'+escapeText(x.p.n)+'</a>|'+escapeText(x.c.name)+'|<b>'+x.st.xg.toFixed(2)+'</b>|'+x.st.sh)))+'</div>'
+    )+grid(
+      '<div><h3 style="margin-top:12px">Сухие матчи и сейвы (вратари)</h3>'+tbl('Вратарь|Клуб|Сухие|Сейвы',rowsHtml(topGK.map(x=>escapeText(x.p.n)+'|'+escapeText(x.c.name)+'|<b>'+(x.c.st?.cs||0)+'</b>|'+x.st.sv)))+'</div>',
+      '<div><h3 style="margin-top:12px">Минуты и Карточки</h3>'+tbl('Игрок|Клуб|Мин|ЖК/КК',rowsHtml(topCards.map(x=>escapeText(x.p.n)+'|'+escapeText(x.c.name)+'|'+x.st.mins+'|'+x.st.yc+'/'+x.st.rc)))+'</div>'
     )+(topR.length?'<h3 style="margin-top:14px">Лучшие по средней оценке</h3>'+tbl('Игрок|Клуб|Матчи|Оценка',rowsHtml(topR.map(x=>'<a href="#" onclick="event.preventDefault();playerModal('+x.c.i+','+x.p.uid+')">'+escapeText(x.p.n)+'</a>|'+escapeText(x.c.name)+'|'+x.st.apps+'|<b>'+x.st.avg.toFixed(2)+'</b>'))):''))
   }
 
@@ -286,9 +299,17 @@ function statsPage(){
     let q=statsQuery.trim().toLowerCase()
     let list=s.clubs.filter(c=>!q||c.name.toLowerCase().includes(q)||L[league(c.i)].toLowerCase().includes(q)).slice(0,80)
     let rows=list.map(c=>'<a href="#" onclick="event.preventDefault();clubModal('+c.i+')">'+club(c.i)+'</a>|'+L[league(c.i)]+'|<b>'+power(c)+'</b>|'+(c.st?.xgf?.toFixed(1)||'0.0')+'|'+(c.st?.xga?.toFixed(1)||'0.0')+'|'+c.players.length)
-    return nav+box('База всех 372 клубов мира',
+    return nav+box('База всех '+s.clubs.length+' клубов мира',
       '<input placeholder="Поиск клуба или лиги..." value="'+escapeText(statsQuery)+'" oninput="statsQuery=this.value;render()" style="margin-bottom:10px">'+
       tbl('Клуб|Лига|Сила|xGF|xGA|Игроков',rowsHtml(rows))
+    )
+  }
+
+  if(statsSub===4){
+    let arch=s.seasonArchive||[]
+    let rows=arch.map(a=>a.season+'/'+(a.season+1)+'|'+escapeText(a.club)+'|'+escapeText(a.league)+'|<b>'+a.pos+'</b>|'+a.pts+'|'+a.gf+':'+a.ga+'|'+escapeText(a.topScorer)+'|'+(a.netFin>=0?'+':'')+fmt(a.netFin))
+    return nav+box('Архив завершённых сезонов ('+arch.length+')',
+      arch.length?tbl('Сезон|Клуб|Лига|Место|Очки|Мячи|Бомбардир|Баланс',rowsHtml(rows)):'<p class="mini">Завершите хотя бы один сезон — здесь появится полная летопись выступлений, трофеев и финансов.</p>'
     )
   }
 

@@ -48,6 +48,9 @@ function drainRound(it){while(!it.next().done){}}
 function advance(){drainRound(playRound())}
 function finish(){drainRound(finishSeason())}
 function nextRound(){
+ if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция остановлена ('+(s.simControl?.pausedBy||'Пауза')+') — возобновите для продолжения');return}
+ const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
+ if(h2h&&typeof isH2HConfirmed==='function'&&!isH2HConfirmed(h2h)){showHeadToHeadPreview(h2h);return}
  if(pending||roundFlow||D.open)return
  if(!s.done&&s.second&&!s.second.ready&&s.second.mode!=='ai'){
    if(['net','shared'].includes(s.second.mode))return openRoom()
@@ -66,6 +69,7 @@ function startFixture(button,event){
  beginFixtures()
 }
 function beginFixtures(){
+ if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция на паузе');return}
  if(roundFlow||s.done)return
  if(typeof stopLive==='function')stopLive()
  liveFromRoundFlow=false

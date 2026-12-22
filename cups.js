@@ -175,7 +175,13 @@ function initCups(){
   const ueclList=entries.map(p=>p.shift())
   for(const row of additional.slice(0,16-ueclList.length))ueclList.push(row.shift())
   let list=[
-    createBracket('dom_'+myL,'Кубок страны • '+L[myL],'domestic',teams(myL).map(c=>c.i),false,3),
+    createBracket('dom_'+myL,'Кубок страны • '+((typeof PYRAMIDS!=='undefined'&&PYRAMIDS.find(p=>p.tiers.includes(myL)))?.country||L[myL]),'domestic',(()=>{
+      const pyr=typeof PYRAMIDS!=='undefined'?PYRAMIDS.find(p=>p.tiers.includes(myL)):null
+      if(!pyr)return teams(myL).map(c=>c.i)
+      const all=pyr.tiers.flatMap(t=>teams(t).map(c=>c.i))
+      const pick32=[s.id,...all.filter(id=>id!==s.id)].slice(0,32)
+      return pick32
+    })(),false,3),
     createBracket('ucl','Лига чемпионов УЕФА','euro',uclList.slice(0,16),false,2),
     createBracket('uel','Лига Европы УЕФА','euro',uelList.slice(0,16),false,3),
     createBracket('uecl','Лига конференций УЕФА','euro',ueclList.slice(0,16),false,7),

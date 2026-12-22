@@ -62,8 +62,8 @@ const testTail = [
   "assert.equal(hub.hidden,false);assert(!hasCareer);assert(!store[key]);assert(hub.innerHTML.includes('Начать за'));showInitialSquad();assert(D.innerHTML.includes('Игорь Шатов'));assert(D.innerHTML.includes('Иван Медведев'));assert(D.innerHTML.includes('saveAges'));choose();assert($('#clubPick').innerHTML.includes('Темза'));start(19);assert(hub.hidden&&hasCareer);enterHub();assert(hub.innerHTML.includes('Продолжить'));global.confirm=()=>false;start(0);assert.equal(s.id,19);resumeGame();global.confirm=()=>true;",
   "assert.deepEqual(mine().players.map(p=>p.age),defaultAges);assert.deepEqual(mine().players.map(p=>p.r),[89,84,90,89,88,83,85,84,87,79,76,91,89,88,86,85,84,83,82,76,77,79,88,87,86,75,92,82,91,89,88,85,83,81]);",
   "const oldAge=mine().players[0].age;const editedAge=oldAge===22?23:22;defaultAges.forEach((a,i)=>$('#age'+i).value=i?a:editedAge);saveAges({preventDefault:noop});assert.equal(mine().players[0].age,oldAge);assert.equal(JSON.parse(store[agesKey])[0],editedAge);start(19);assert.equal(mine().players[0].age,editedAge);startAges=defaultAges.slice();start(19);",
-  "assert.equal(s.clubs.length, 372, 'Expected 372 clubs');",
-  "assert.equal(L.length, 20, 'Expected 20 leagues');",
+  "assert.equal(s.clubs.length, 526, 'Expected 526 clubs (372 original + 154 lower-division)');",
+  "assert.equal(L.length, 29, 'Expected 29 leagues (20 original + 9 Top-8 lower divisions)');",
   "assert.equal(s.id, 19, 'Expected default club index 19 (Temza)');",
   "const shatov = mine().players.find(p => p.uid === 1926);",
   "assert(shatov && shatov.n === 'Игорь Шатов' && shatov.r === 92, 'Shatov invariant failed');",
@@ -84,7 +84,7 @@ const testTail = [
   "shatov.fit=75;planLoad(1);applyLoad();assert.equal(shatov.fit,83);applyLoad();assert.equal(shatov.fit,83);planLoad(2);applyLoad();assert.equal(shatov.playXP,35);assert.equal(shatov.fit,76);assert.equal(s.load,0);",
   "// 2. Grounded buildClubContext + Anti-Hallucination NPC + Delegation",
   "orderStudy(1926);const duration=shatov.watch;for(let n=0;n<100;n++)orderStudy(1926);assert.equal(shatov.watch,duration);assert.equal(JSON.parse(store[key]).clubs[19].players.find(x=>x.uid===1926).watch,duration);npcSel='staff:scout';giveJob();cancelJob({detail:2});giveJob();assert.equal(s.jobs[npcSel].uids.length,3);npcSel='p:19:1926';giveJob();assert.equal(s.jobs[npcSel].left,3);npcSel='coach';giveJob();",
-  "advance();assert(!shatov.studied);assert(s.jobs.coach.result);",
+  "advance();assert(!shatov.studied);assert(s.jobs.coach.result);assert(s.last && s.last.teams[0].bigChances !== undefined && s.last.teams[0].tackles !== undefined, 'Detailed v2.5 match stats present');",
   "const ctx = buildClubContext();",
   "assert(ctx.last_match.includes('ПОБЕДА') || ctx.last_match.includes('НИЧЬЯ') || ctx.last_match.includes('ПОРАЖЕНИЕ'), 'last_match must have explicit outcome');",
   "assert(ctx.squad_summary.includes('активных игроков'), 'squad_summary missing');",
@@ -122,9 +122,9 @@ const testTail = [
 
   "// 5. Render all 13 UI pages + 4 stats subtabs + cup categories",
   "for (let p = 0; p < tabs.length; p++) { page = p; render(); }",
-  "for (let st = 0; st < 4; st++) { statsSub = st; page = 11; render(); }",
+  "for (let st = 0; st < 5; st++) { statsSub = st; page = 11; render(); }",
   "for (const cat of ['all','euro','world','national','domestic']) { cupCat = cat; page = 5; render(); }",
-  "console.log('All 13 UI pages, 4 stats subtabs, and 5 cup categories rendered cleanly.');",
+  "console.log('All 14 UI pages, 5 stats subtabs, and 5 cup categories rendered cleanly.');",
 
   "// 6. Full season + Offseason progression + v1.1/v2.0 -> v2.1 migration",
   "while (!s.done) advance();assert.equal(ucl.stats.matches,61);assert(ucl.groups.flat().every(t=>t.n===6));assert.equal(ucl.stages.length,11);assert(s.past[0].awards.length>=6);const finalCash=s.cash;finish();assert.equal(s.cash,finalCash);assert.equal(s.paidAward,sponsorAward(rank()));assert.equal(forecast().length,0);assert(shatov.r>92&&shatov.r<=shatov.pot);",
@@ -136,6 +136,21 @@ const testTail = [
   "delete oldSave.shortlist;delete oldSave.gradApps;delete oldSave.load;delete oldSave.v21; delete oldSave.delegation; delete oldSave.inbox; delete oldSave.roles; delete oldSave.worldNews;",
   "s = oldSave; ensureV2();assert.deepEqual(s.shortlist,[]);assert.equal(s.load,0);assert(Array.isArray(s.gradApps));",
   "assert(s.v21 && s.delegation === 'owner' && Array.isArray(s.inbox) && s.roles.cap, 'v2.0 -> v2.1 migration failed');",
+
+  "assert(PYRAMIDS.length === 8, 'Expected 8 country pyramids');",
+  "assert.deepEqual(PYRAMIDS[0].tiers, [0, 20, 21], 'Russia must have 3 tiers: RPL, FNL, PFL');",
+  "assert(L[20].includes('ФНЛ') && L[21].includes('ПФЛ'), 'Russia FNL and PFL names');",
+  "assert(s.clubs[19].name.includes('Темза'), 'Club 19 must remain FC Temza');",
+  "assert(s.v25 && s.facilities && s.facilities.base === 1, 'v2.5 facilities initialized');",
+  "setBudgetSplit(65); assert.equal(s.budgetSplit, 65);",
+  "takeCredit(10); assert(s.credit.debt > 10); repayCredit(5); assert(s.credit.debt > 0);",
+  "const baseLvlBefore = v25FacilityLevel('base'); s.cash += 20; upgradeFacility('base'); assert.equal(v25FacilityLevel('base'), baseLvlBefore + 1);",
+  "assert(['ok','warn','breach'].includes(ffpStatus().level), 'FFP status works');",
+  "assert(buildCalendarEvents().length > 10 && calendarPage().includes('Единый календарь'), 'Unified Calendar works');",
+  "assert(s.seasonArchive.length >= 1, 'Season archive populated after seasonProgression');",
+  "assert(s.clubs[19].players.some(p => p.career && p.career.length >= 1), 'Player career history recorded');",
+  "console.log('v2.5 Pillars (Pyramids, Finances/FFP/Facilities, Careers, Calendar, Detailed Stats) ALL OK!');",
+
   "console.log('Full season, progression & migration ALL PASSED! Save size:', Math.round(store[key].length / 1024), 'KB');"
 ].join('\n');
 

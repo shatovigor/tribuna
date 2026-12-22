@@ -26,7 +26,7 @@ function finance(){
         '<div class="row wrap">'+btn('Внести 5 млн €','fund(5)',s.wallet<5)+btn('Дивиденды 2 млн €','fund(-2)',s.cash<7)+btn('Клубный квартал →','go(10)')+'</div>'
       ),
       box('Операции сезона',s.ledger.slice(0,40).map(([i,t,v])=>row('Тур '+i+' • '+escapeText(t),'<span class="'+(v<0?'red':'green')+'">'+(v>=0?'+':'')+fmt(v)+'</span>')).join('')||'Пока нет операций')
-    )
+    )+(typeof v25FinanceExtras==='function'?v25FinanceExtras():'')
 }
 
 const courses=['Борьба за титул','Развитие игроков','Самоокупаемость']

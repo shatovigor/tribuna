@@ -160,7 +160,7 @@ function test(){global.confirm=()=>true;
 
  // Autonomous guest-driven turns (s.second.autoAdvance = true)
  start(19,[0])
- const [aa,ab]=fixture(),autoOppId=aa===19?ab:aa
+ const [aa,ab]=fixture(),h2hOppId=aa===19?ab:aa,autoOppId=teams(0).find(c=>c.i!==19&&c.i!==h2hOppId).i
  addOwner('net',autoOppId)
  s.second.autoAdvance=true
  s.autoLive=true
@@ -189,6 +189,64 @@ function test(){global.confirm=()=>true;
  assert.equal(s.second.ready,false,'Ready must reset after 2nd autonomous turn too')
  assert.equal(s.second.lastMatch.round,2,'2nd autonomous turn must update lastMatch to round 2')
  console.log('Autonomous guest-driven turns (s.second.autoAdvance) OK')
+
+
+ // Pillar 7: Universal Pause + Head-to-Head (очный) Match Preview Stop
+ start(19,[0])
+ const [h2a,h2b]=fixture(),h2hId=h2a===19?h2b:h2a
+ addOwner('net',h2hId)
+ s.second.autoAdvance=true
+ // 7a. Pause blocks nextRound & runAutoAdvanceRound
+ toggleSimPause('Гость',true)
+ assert.equal(isSimPaused(),true,'Simulation must be paused')
+ assert(ownerDesk().includes('Симуляция остановлена'),'Banner must show paused state')
+ const pausedRun=runAutoAdvanceRound()
+ assert.equal(pausedRun,false,'Paused simulation must block autoAdvance')
+ toggleSimPause('Ведущий',false)
+ assert.equal(isSimPaused(),false,'Simulation resumed')
+ // 7b. Head-to-Head match automatically overrides autoAdvance and stops at preview!
+ const h2hDetected=detectHeadToHeadMatch()
+ assert(h2hDetected&&((h2hDetected.a===19&&h2hDetected.b===h2hId)||(h2hDetected.a===h2hId&&h2hDetected.b===19)),'H2H match must be detected')
+ const h2hHostSnap=JSON.parse(JSON.stringify(s))
+ hydrateGuestState({turn:'h2h_t1',ready:false,snapshot:buildGuestSnapshot(),meta:buildGuestMeta()},false)
+ const h2hCommit=buildGuestCommit()
+ s=h2hHostSnap
+ acceptCommit(h2hCommit)
+ assert.equal(s.week,0,'H2H match MUST override autoAdvance and stop before advancing week')
+ assert(D.open&&D.innerHTML.includes('Очный матч владельцев'),'H2H preview modal must open automatically')
+ // Confirm both owners -> now kickoff proceeds!
+ assert.equal(confirmH2HReady('host'),false,'Single confirmation must not unlock H2H yet')
+ assert.equal(confirmH2HReady('guest'),true,'Both confirmations unlock H2H')
+ assert.equal(runAutoAdvanceRound(),true,'After both confirm, match advances cleanly')
+ assert.equal(s.week,1,'Week advanced after H2H confirmation')
+ console.log('Pillar 7: Universal Pause & Head-to-Head Preview Stop OK')
+
+ // Pillar 8: Up to 10 Human Owners in One Online Game
+ start(19,[0,1,20])
+ const c1=teams(0).find(c=>c.i!==19).i
+ const c2=teams(1)[0].i
+ const c3=teams(20)[0].i
+ addExtraOwner('Игрок 2',c1,'net')
+ addExtraOwner('Игрок 3',c2,'net')
+ addExtraOwner('Игрок 4',c3,'net')
+ assert.equal(getAllHumanOwners().length,3,'3 guest owners added (4 human owners total)')
+ const rs=getReadinessSummary()
+ assert.equal(rs.total,4,'Readiness summary tracks all 4 owners')
+ console.log('Pillar 8: Multi-owner (up to 10 human owners) OK')
+
+ // Pillar 9: Multi-Club Ownership Holding across different countries & leagues
+ start(19,[0,20,22])
+ s.wallet=150
+ const champClub=teams(22)[0].i
+ const pflClub=teams(21)[0].i
+ buyClubForHolding(champClub)
+ buyClubForHolding(pflClub)
+ assert.equal(s.holding.ownedClubs.length,3,'Owner now holds 3 clubs across Russia & England')
+ switchActiveClub(champClub)
+ assert.equal(s.id,champClub,'Instant switcher switched to Championship club')
+ switchActiveClub(19)
+ assert.equal(s.id,19,'Switched back to FC Temza')
+ console.log('Pillar 9: Multi-Club Ownership Holding across countries/leagues OK')
 
  console.log('Five owner modes, fixture and staff checks OK')
 }

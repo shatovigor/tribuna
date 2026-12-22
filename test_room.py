@@ -85,3 +85,35 @@ with patch.object(room, 'ThreadingHTTPServer', bind_local):
         print('Full Guest Owner + Legacy two-client protocol OK (gzip & 404 isolation verified)')
     finally:
         room.room(dict(op='close'))
+
+# Multi-owner (up to 10) & universal pause protocol verification
+with patch.object(room, 'ThreadingHTTPServer', bind_local):
+    try:
+        info2 = room.room({'op': 'open', 'board': {'title': 'Multi', 'facts': '', 'fields': []}, 'meta': {'hostClubId': 19, 'simPaused': False}, 'resetSlots': True})
+        c2 = info2['code']
+        t2 = info2['turn']
+        st1, raw1, _ = req('/turn', {'code': c2, 'join': {'name': 'Гость 1', 'clubId': 10}, 'pollOnly': True})
+        st2, raw2, _ = req('/turn', {'code': c2, 'join': {'name': 'Гость 2', 'clubId': 25}, 'pollOnly': True})
+        st3, raw3, _ = req('/turn', {'code': c2, 'join': {'name': 'Гость 3', 'clubId': 380}, 'pollOnly': True})
+        assert st1 == 200 and st2 == 200 and st3 == 200
+        j1, j2, j3 = json.loads(raw1), json.loads(raw2), json.loads(raw3)
+        assert j1['slotId'] == 1 and j2['slotId'] == 2 and j3['slotId'] == 3, (j1, j2, j3)
+        assert len(j3['slots']) == 3
+        # Guest 2 pauses simulation
+        stp, rawp, _ = req('/turn', {'code': c2, 'slotId': 2, 'pollOnly': True, 'pause': {'paused': True, 'by': 'Гость 2'}})
+        assert stp == 200
+        p_res = json.loads(rawp)
+        assert p_res['meta']['simPaused'] is True and p_res['meta']['pausedBy'] == 'Гость 2'
+        # Host resumes via op:'pause'
+        r_res = room.room({'op': 'pause', 'paused': False, 'by': 'Ведущий'})
+        assert r_res['meta']['simPaused'] is False
+        # All 3 guests submit commits independently
+        for sid, cid in [(1, 10), (2, 25), (3, 380)]:
+            cm = {'clubId': cid, 'profile': {'cash': 10}, 'squad': []}
+            stc, rawc, _ = req('/turn', {'code': c2, 'turn': t2, 'slotId': sid, 'commit': cm})
+            assert stc == 200 and json.loads(rawc)['ready'] is True
+        pol = room.room({'op': 'poll'})
+        assert len(pol['commits']) == 3
+        print('Multi-owner (up to 10) & universal pause room protocol OK')
+    finally:
+        room.room({'op': 'close'})

@@ -1,7 +1,10 @@
 function shirt(i){return i===0?20:i===19?35:i+1}
 function shirtName(p,ci){return (ci===19&&p.uid>=1900&&p.uid<1934?'№'+shirt(p.uid-1900)+' ':'')+escapeText(p.n)}
 function potentialText(p){return p.studied?String(p.pot):'Скрыт'}
-function scoutDuration(){return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1))}
+function scoutDuration(){
+  const facScout=typeof v25FacilityLevel==='function'?Math.max(0,v25FacilityLevel('scout')-1):0
+  return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2))
+}
 function scoutControl(p){
  if(p.studied)return '<small class="green">Отчёт готов · Потенциал '+p.pot+'</small>'
  if(p.watch)return '<small>Изучение · осталось туров '+p.watch+'</small>'
@@ -33,30 +36,44 @@ function attr(p,i){
 function devPanel(p){
  const labels=p.p==='в'?['Реакция','Позиция','Игра на выходах','Прыжок','Пас','Ловля']:['Удар','Пас','Скорость','Сила','Отбор','Выносливость']
  const diff=p.r-(p.seasonBase??p.r)
- return '<section class="devPanel"><div class="row wrap"><b>Текущие характеристики</b>'+scoutControl(p)+'</div><div class="devGrid">'+labels.map((n,i)=>'<div><div class="row"><small>'+n+'</small><b>'+attr(p,i)+'</b></div><meter min="0" max="99" value="'+attr(p,i)+'"></meter></div>').join('')+'</div><div class="row wrap"><small>Рейтинг за сезон '+(diff>0?'+':'')+diff+'</small><small>Тренировочный цикл '+Math.floor((p.xp||0)/10)+'%</small></div><small>Рост зависит от возраста, практики, оценок и здоровья. Тренировочный цикл не гарантирует прибавку.</small></section>'
+ const stage=p.age<=22?'Рост (молодёжь)':p.age<=29?'Пик карьеры':'Ветеран'
+ const hist=(p.career&&p.career.length)?('<div style="margin-top:8px"><small><b>История карьеры по сезонам:</b></small>'+
+   tbl('Сезон|Клуб|И|Г|А|Оц.|Рейт.',p.career.slice(-6).reverse().map(h=>'<tr><td>'+h.season+'</td><td>'+escapeText(h.club)+'</td><td>'+h.apps+'</td><td>'+h.goals+'</td><td>'+h.assists+'</td><td>'+h.avgRating+'</td><td><b>'+h.ovr+'</b></td></tr>').join(''))+'</div>'):''
+ const valTrend=(p.valHistory&&p.valHistory.length>1)?'<small>Динамика цены: '+p.valHistory.slice(-4).map(v=>v.season+': '+fmt(v.val)).join(' → ')+'</small>':''
+ return '<section class="devPanel"><div class="row wrap"><b>Текущие характеристики</b><span class="badge-acad">'+stage+'</span>'+scoutControl(p)+'</div><div class="devGrid">'+labels.map((n,i)=>'<div><div class="row"><small>'+n+'</small><b>'+attr(p,i)+'</b></div><meter min="0" max="99" value="'+attr(p,i)+'"></meter></div>').join('')+'</div><div class="row wrap"><small>Рейтинг за сезон '+(diff>0?'+':'')+diff+'</small><small>Тренировочный цикл '+Math.floor((p.xp||0)/10)+'%</small></div>'+valTrend+hist+'<small>Рост зависит от возраста (16–22 активный рост, 23–29 пик, 30+ плавный спад с учётом позиции), практики, оценок, морали и уровня тренировочной базы.</small></section>'
 }
 function progressRound(){
  const facilities=districtEffects().growth
+ const baseLvl=typeof v25FacilityLevel==='function'?v25FacilityLevel('base'):1
+ const loadBonus=s.load===2?14:s.load===1?-4:4
  function processPlayer(p,own,junior=false){
    if(p.watch>0&&--p.watch===0){p.studied=true;note('Отчёт скаута • '+p.n+' · рейтинг '+p.r+' · потенциал '+p.pot)}
    if(!own&&!p.playXP&&!junior)return
    if(own)p.seasonBase??=p.r
    const play=p.playXP||0
    delete p.playXP
-   if(p.inj>0||p.age>30)return
-   const speed=p.age<=20?1:p.age<=23?.78:p.age<=26?.5:.28
-   p.xp=(p.xp||0)+Math.round(speed*((junior?42:22)+play+(own?Math.min(15,facilities*2):0)))
+   if(p.inj>0||p.age>31)return
+   // Realistic age curve: 16-22 high growth, 23-29 prime micro-growth, 30-31 minimal
+   const speed=p.age<=19?1.22:p.age<=22?1.0:p.age<=25?.62:p.age<=29?.34:.12
+   const moraleMult=clip(((p.morale??76)-50)/50+0.55,0.7,1.25)
+   const facBonus=own?(Math.min(15,facilities*2)+(baseLvl-1)*6+loadBonus):0
+   p.xp=(p.xp||0)+Math.round(speed*moraleMult*((junior?46:24)+play+facBonus))
    if(p.xp<1000)return
    p.xp-=1000
+   // Prime breakout: strong average rating (>=7.3) in 23-28 can nudge potential +1
+   const st=pst(p)
+   if(p.age>=23&&p.age<=28&&st[0]>=8&&(st[12]/Math.max(1,st[13]*10))>=7.3&&p.pot<95&&p.r>=p.pot){
+     p.pot=Math.min(96,p.pot+1)
+   }
    if(p.r>=p.pot)return
    ++p.r
    if(p.focus&&p.focus!=='all'){
      const slot=({pass:p.p==='в'?4:1,att:0,def:p.p==='в'?1:4,phys:p.p==='в'?3:5})[p.focus]
-     if(slot!=null){p.training??={};p.training[slot]=Math.min(4,(p.training[slot]||0)+1)}
+     if(slot!=null){p.training??={};p.training[slot]=Math.min(5,(p.training[slot]||0)+1)}
    }
    if(own)note('Развитие • '+p.n+' · '+(p.r-1)+' → '+p.r)
  }
  for(const c of s.clubs)for(const p of c.players)processPlayer(p,c===mine())
  for(const y of s.youth)processPlayer(y,true,true)
- for(const t of trialPool)if(!t.signed&&t.y.watch)processPlayer(t.y,false)
+ for(const t of trialPool)if(!t.signed)processPlayer(t.y,false,false)
 }
