@@ -87,11 +87,11 @@ function* stepCupRound(cup,weekLabel){
     let a=active[j*2],b=active[j*2+1]
     const own=a===s.id||b===s.id
     const attendance=own?interest(a,b,stName):null
-    if(own)yield {kind:'preview',html:matchBrief(a,b,stName,cup.title),note:cup.title+' · '+stName}
-    else if(secondCup(a,b))yield {kind:'preview',html:secondPreview(a,b,stName,cup.title),note:'Второй клуб · '+cup.title}
+    if(own)yield {kind:'preview',a,b,stage:stName,html:matchBrief(a,b,stName,cup.title),note:cup.title+' · '+stName}
+    else if(secondCup(a,b))yield {kind:'preview',a,b,stage:stName,html:secondPreview(a,b,stName,cup.title),note:'Второй клуб · '+cup.title}
     let delta=(cupRating(a)-cupRating(b))*.07
     const isClubMatch=typeof a==='number'&&typeof b==='number'
-    const secSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id));const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stName):null;let [x,y]=isClubMatch?match(a,b,true,own?{title:cup.title+' · '+stName,stage:stName,crowd:attendance.crowd,heat:attendance.heat}:secAtt?{title:cup.title+' · '+stName,stage:stName,crowd:secAtt.crowd,heat:secAtt.heat}:null):[goals(1.36+delta),goals(1.36-delta)]
+    const secSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id));const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stName):null;let [x,y]=isClubMatch?(yield* timedMatch(a,b,true,own?{title:cup.title+' · '+stName,stage:stName,crowd:attendance.crowd,heat:attendance.heat}:secAtt?{title:cup.title+' · '+stName,stage:stName,crowd:secAtt.crowd,heat:secAtt.heat}:null)):[goals(1.36+delta),goals(1.36-delta)]
     let win=x===y?(Math.random()<(0.5+delta*0.08)?a:b):x>y?a:b
     let pen=x===y?titleOf(win):''
     if(isClubMatch&&secSide&&s.second.cupLast&&pen){s.second.cupLast.pen=pen;const lm=s.second.cupLast.events[s.second.cupLast.events.length-1]?.m||90;s.second.cupLast.events.push({m:lm,type:'ft',i:win===a?0:1,text:'Серия пенальти! Побеждает '+pen+'!',score:[x,y],key:true})}

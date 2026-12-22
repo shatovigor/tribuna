@@ -69,7 +69,7 @@ function dashboard(){
 
   let inboxHtml=box('События и инбокс владельца'+(openEvs.length?' <span class="badge-acad">'+openEvs.length+' нов.</span>':''),
     '<div class="row wrap" style="margin-bottom:8px;gap:6px">'+
-      '<button class="primary mini-btn" onclick="requestAiEvent()" '+(aiEventBusy?'disabled':'')+'>'+(aiEventBusy?'ИИ готовит событие…':'✦ Событие от ИИ'+aiBadge)+'</button>'+
+      trainingLink()+btn('Рынок труда','jobMarket()')+loanRegister()+'<button class="primary mini-btn" onclick="requestAiEvent()" '+(aiEventBusy?'disabled':'')+'>'+(aiEventBusy?'ИИ готовит событие…':'✦ Событие от ИИ'+aiBadge)+'</button>'+
       '<button class="mini-btn" onclick="openPressConference()">🎙 Пресс-конференция</button>'+
       '<button class="mini-btn" onclick="openClubActivity()">🏟 Собрание / Город</button>'+
       '<button class="mini-btn" onclick="openYouthTrialDay()">⭐ День просмотра</button>'+

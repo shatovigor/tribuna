@@ -46,7 +46,7 @@ function makeYouth(minR=59,minPot=78){
   let eff=typeof districtEffects==='function'?districtEffects():{acad:0}
   let pos=pick(['в','з','з','п','п','н','н'])
   let r=clip(minR+Math.floor(Math.random()*8)+Math.floor(eff.acad/5),56,76)
-  let pot=clip(Math.max(r+8,minPot+Math.floor(Math.random()*12)+Math.floor(eff.acad/2)),r+4,95)
+  let pot=clip(Math.max(r+8,minPot+Math.floor(Math.random()*12)+Math.floor(eff.acad/2)+Math.round((jobScore(s,"acad",1)-70)/8)),r+4,95)
   let uid=90000+Math.floor(Math.random()*89999)
   let cy=(typeof s!=='undefined'&&s&&s.year)?s.year:2024
   return {n:pick(YOUTH_NAMES),p:pos,age:16+Math.floor(Math.random()*3),r,pot,fit:100,morale:84,academy:true,uid,m:0,g:0,goals:0,inj:0,contract:cy+4,loan:null,onList:'',focus:'all',byLeague:{},st:ST_EMPTY()}
@@ -89,6 +89,7 @@ function ensureV2(){
     ensureClubSt(c)
     for(let p of c.players)ensurePlayerV2(p,c.i)
   }
+  settleLoanLists()
   ensureRoles()
   if(typeof ensureSecondProfile==='function'&&s.second)ensureSecondProfile(s.second)
   if((!Array.isArray(s.cups)||!s.cups.length)&&typeof initCups==='function')initCups()
@@ -185,16 +186,14 @@ function playerModal(clubIdx,uid){
   let traitsHtml=bio.traits.map(t=>'<span class="badge-acad" style="margin:2px 4px 2px 0">'+escapeText(t)+'</span>').join('')
   let careerHtml=bio.career.map(x=>'<div class="mini">• <b>'+escapeText(x.years)+'</b> — '+escapeText(x.club)+'</div>').join('')
 
-  let focusHtml=isMine?row('Фокус тренировок','<select onchange="setPlayerFocus('+p.uid+',this.value)">'+
-    Object.entries(FOCUS_LABELS).map(([k,v])=>'<option value="'+k+'" '+(p.focus===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'):''
-
+  let focusHtml=isMine?row('Фокус тренировок · план тренера',FOCUS_LABELS[p.focus]||FOCUS_LABELS.all):''
   const sellBlock=isMine&&p.uid!==1926?(typeof transferBlockReason==='function'?transferBlockReason(c,p,false):(!canSell(c,p)?'Нельзя продать':'')):''
   const buyBlock=!isMine?(typeof transferBlockReason==='function'?transferBlockReason(c,p,true):''):''
   let actionsHtml=isMine
     ?'<div class="row wrap" style="margin-top:10px;gap:6px">'+
       '<button class="primary mini-btn" onclick="D.close();openNpc(\'player\',\'p:'+clubIdx+':'+p.uid+'\')">Поговорить (ИИ)</button>'+
       '<button class="mini-btn" onclick="openNegotiation(\'contract\','+clubIdx+','+p.uid+')">Продлить контракт</button>'+
-      (p.uid!==1926&&!(p.loan&&p.loan.to!==c.i)?'<button class="mini-btn" onclick="D.close();loanOutPlayer('+p.uid+')">Отдать в аренду</button>':'')+
+      (p.uid!==1926&&!p.loan?'<button class="mini-btn" onclick="D.close();loanOutPlayer('+p.uid+')">Отдать в аренду</button>':'')+
       (p.uid!==1926?'<button class="mini-btn" onclick="togglePlayerList('+p.uid+',\'sale\')">'+(p.onList==='sale'?'Снять с трансфера':'На трансфер')+'</button>':'')+
       (p.uid!==1926?(sellBlock
         ?'<button class="mini-btn" disabled title="'+escapeText(sellBlock)+'" onclick="toast('+JSON.stringify(sellBlock)+')">Продать • '+escapeText(sellBlock)+'</button>'
@@ -368,7 +367,7 @@ function buildClubContext(){
   let byPos={в:0,з:0,п:0,н:0}
   for(let p of activePlayers)byPos[p.p]=(byPos[p.p]||0)+1
   let surplus=typeof getSurplusPlayers==='function'?getSurplusPlayers(c):[]
-  let loanedOut=c.players.filter(p=>p.loan&&p.loan.to!==c.i).map(p=>p.n+' → '+(p.loan.toName||'клуб'))
+  let loanedOut=s.clubs.flatMap(x=>x.players.filter(p=>p.loan?.from===c.i).map(p=>p.n+' → '+x.name))
   let loanedIn=c.players.filter(p=>p.loan&&p.loan.to===c.i&&p.loan.from!==c.i).map(p=>p.n+' ← '+(p.loan.fromName||'клуб'))
   let eff=typeof districtEffects==='function'?districtEffects():{synergies:[]}
   let builtNames=(s.district||[]).filter(t=>t.type&&t.buildLeft===0).map(t=>(BUILDINGS[t.type]?.name||t.type)+' ур.'+t.lvl)

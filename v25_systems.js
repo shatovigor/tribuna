@@ -79,8 +79,8 @@ function parentTopLeague(l){
 }
 function leaguePrestige(l){
   const top=parentTopLeague(l),tier=tierOfLeague(l)
-  const topScore=top===1?38:top===2?36:top===3||top===4?35:top===5?32:top===6?28:top===0||top===7?27:top===8||top===9||top===10||top===11?25:top===14||top===15||top===18?23:22
-  return Math.round(tier===1?topScore:tier===2?topScore*0.52:topScore*0.28)
+  const topScore=top===1?42:top===2?40:top===3||top===4?39:top===5?36:top===6?32:top===0||top===7?31:top===8||top===9||top===10||top===11?28:top===14||top===15||top===18?26:24
+  return Math.round(tier===1?topScore:tier===2?topScore*0.55:topScore*0.22)
 }
 function clubEuroStatus(clubId){
   if(!s?.cups)return null
@@ -96,14 +96,14 @@ function clubReputationBreakdown(clubId=s?.id){
   const l=league(clubId),tier=tierOfLeague(l)
   const lgScore=leaguePrestige(l)
   const pw=power(c)
-  const sqScore=Math.round(clip((pw-52)*0.95,0,36))
+  const sqScore=Math.round(clip((pw-54)*0.72,0,32))
   // Form & League rank
   const tbl=table(l)
   const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
   const rankBonus=tbl.length>1?Math.round((1-(pos-1)/(tbl.length-1))*6)-2:0
   const recent=(c.form||[]).slice(-5)
   const formPts=recent.reduce((a,r)=>a+(r==='В'||r===1?1:r==='Н'||r===0?0:-0.7),0)
-  const formScore=Math.round(clip(rankBonus+formPts*0.8,-4,10))
+  const formScore=Math.round(clip(rankBonus*0.5+formPts*0.4,-2,6))
   // Euro & Trophies
   const ec=clubEuroStatus(clubId)
   const ecBonus=ec==='ucl'?6:ec==='uel'?3:ec==='uecl'?1.5:0
@@ -149,7 +149,7 @@ function sponsorMerchIncome(clubId=s?.id){
   if(!c)return 0.1
   const rep=clubReputation(clubId)
   const commLvl=v25FacilityLevel('comm',clubId)
-  const commMult=1+(commLvl-1)*0.15
+  const commMult=1+(commLvl-1)*0.15+(clubId===s.id?(jobScore(s,"comm")-70)*.002:0)
   const ec=clubEuroStatus(clubId)
   const euroMult=ec==='ucl'?1.35:ec==='uel'?1.18:ec==='uecl'?1.10:1.0
   const stars=c.players.filter(p=>p.r>=85).length
@@ -183,6 +183,7 @@ function scoutingReach(clubId=s?.id){
 }
 function transferBlockReason(c,p,buy=true){
   if(!c||!p)return 'Игрок недоступен'
+  if(p.loan)return 'Действует аренда'
   if(c.players.length<=16)return 'В клубе мин. 16 игроков'
   const need=({в:1,з:3,п:2,н:1}[p.p]||1)
   if(c.players.filter(x=>x.p===p.p).length<=need)return 'Нужен резерв на позицию'
@@ -561,7 +562,7 @@ function tickTransferMarketV25(){
     let buyer=pick(s.clubs.filter(c=>c.i!==s.id&&!(s.holding?.ownedClubs?.includes(c.i))))
     let seller=pick(s.clubs.filter(c=>c.i!==s.id&&c.i!==buyer.i&&c.players.length>17))
     if(!buyer||!seller)continue
-    let pl=pick(seller.players.filter(p=>p.r>=rates[buyer.i]-6&&p.r<=rates[buyer.i]+5))
+    let pl=pick(seller.players.filter(p=>!p.loan&&p.uid!==1926&&p.r>=rates[buyer.i]-6&&p.r<=rates[buyer.i]+5))
     if(!pl)continue
     let fee=Math.round(price(pl)*(0.9+Math.random()*0.25)*10)/10
     seller.players.splice(seller.players.indexOf(pl),1)
@@ -574,6 +575,7 @@ function tickTransferMarketV25(){
   s.incomingOffers=s.incomingOffers.filter(o=>o.expires>s.week&&mine().players.some(p=>p.uid===o.uid))
   if(s.incomingOffers.length<3&&mine().players.length>16&&Math.random()<0.48){
     let cand=pick(mine().players.filter(p=>p.uid!==1926&&!p.loan))
+    if(!cand)return
     let bidder=pick(s.clubs.filter(c=>c.i!==s.id&&rates[c.i]>=cand.r-8))
     if(cand&&bidder){
       let isLoan=cand.age<=22&&Math.random()<0.4
@@ -599,7 +601,7 @@ function respondOffer(id,action){
   const o=s.incomingOffers[idx]
   const pl=mine().players.find(p=>p.uid===o.uid)
   const buyer=team(o.from)
-  if(!pl||!buyer){s.incomingOffers.splice(idx,1);render();return}
+  if(!pl||!buyer||pl.loan||!canSell(mine(),pl)){s.incomingOffers.splice(idx,1);render();return}
   if(action==='reject'){
     adjustClubRelation(s.id,o.from,-4)
     s.incomingOffers.splice(idx,1)
@@ -609,7 +611,7 @@ function respondOffer(id,action){
   if(action==='counter'){
     const bump=Math.round(o.fee*1.18*10)/10
     o.patience--
-    if(o.patience<0||Math.random()<0.35){
+    if(o.patience<0||Math.random()<clip(.35-(jobScore(s,"sd",1)-70)*.005,.2,.5)){
       adjustClubRelation(s.id,o.from,-6)
       s.incomingOffers.splice(idx,1)
       toast(o.fromName+' вышел из переговоров')
@@ -621,7 +623,9 @@ function respondOffer(id,action){
   }
   if(action==='accept'){
     if(o.type==='loan'){
-      pl.loan={from:s.id,to:o.from,until:s.year+1,buyout:o.buyout}
+      mine().players.splice(mine().players.indexOf(pl),1)
+      buyer.players.push(pl)
+      pl.loan={from:s.id,to:o.from,until:s.year+1,buyout:o.buyout,fee:o.fee,fromName:mine().name,toName:buyer.name}
       money(o.fee,'Аренда игрока • '+pl.n+' → '+buyer.name)
       s.transferFeed.unshift({w:s.week+1,text:'📋 Аренда: '+pl.n+' → '+buyer.name+' ('+fmt(o.fee)+', выкуп '+fmt(o.buyout)+')'})
     }else{
@@ -638,7 +642,7 @@ function respondOffer(id,action){
 }
 function openAdvancedTransfer(clubId,uid){
   const seller=team(clubId),pl=seller?.players.find(p=>p.uid===uid)
-  if(!seller||!pl)return
+  if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const relMult=rel>=30?0.9:rel<=-30?1.22:1.0
   const base=Math.round(price(pl)*relMult*10)/10
@@ -657,7 +661,7 @@ function openAdvancedTransfer(clubId,uid){
 }
 function execAdvDeal(kind,clubId,uid){
   const seller=team(clubId),pl=seller?.players.find(p=>p.uid===uid)
-  if(!seller||!pl)return
+  if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const isHolding=s.holding?.ownedClubs?.includes(clubId)
   const base=Math.round(price(pl)*(rel>=30?0.9:rel<=-30?1.22:1.0)*10)/10
@@ -665,7 +669,7 @@ function execAdvDeal(kind,clubId,uid){
     const fee=isHolding?0:Math.max(0.2,Math.round(base*0.14*10)/10)
     if(s.cash<fee)return toast('Недостаточно средств')
     seller.players.splice(seller.players.indexOf(pl),1)
-    pl.loan={from:clubId,to:s.id,until:s.year+1,buyout:base}
+    pl.loan={from:clubId,to:s.id,until:s.year+1,buyout:base,fee,fromName:seller.name}
     mine().players.push(pl)
     if(fee>0)money(-fee,'Аренда игрока • '+pl.n)
     adjustClubRelation(s.id,clubId,8)

@@ -6,28 +6,114 @@ function leagueRun(limit=5){
  })
 }
 const loads=['Обычная','Восстановление','Интенсивная']
-function planLoad(i){
- if(!fixture()||s.done||!loads[i])return
- s.load=i
- saveCareer()
- for(const id of ['practiceModal','practice']){const panel=document.getElementById(id);if(panel)panel.innerHTML=practice()}
+const skillNames=['Решения','Самообладание','Дисциплина','Обучаемость','Стойкость']
+function mental(p,k){
+ return clip(Math.round(50+_hashU((p.uid??0)*113+k*719+59)%41+(p.mind?.[k]||0)),1,99)
+}
+const jobSkills={manager:['Тактика','Планирование'],coach:['Обучение','Мотивация'],doc:['Профилактика','Восстановление'],acad:['Наставничество','Отбор'],sd:['Переговоры','Оценка сделок'],scout:['Наблюдение','Анализ'],comm:['Маркетинг','Работа с трибунами']}
+function jobScore(profile,id,k=0){
+ const person=id==='coach'?profile?.coachInfo:profile?.staff?.find(x=>x.id===id)
+ let name=(person?.name||'Штаб '+(profile?.id??0))+id
+ let seed=0
+ for(let i=0;i<name.length;i++)seed=Math.imul(seed,31)+name.charCodeAt(i)|0
+ return clip(Math.round((person?.skills?.[k]??(58+_hashU(seed+k*71)%26))+((person?.lvl||1)-1)*4+((person?.mood??75)-75)*.09+((person?.loyalty??person?.trust??75)-75)*.06),1,99)
+}
+function staffLine(id){
+ const key=id.replace('staff:','')
+ return jobSkills[key].map((n,i)=>n+' '+jobScore(s,key,i)).join(' · ')
+}
+function temzaStart(r,age){
+ return Math.max(53,r-clip((23-age)*3,0,17))
+}
+function seedProspects(){
+ for(const p of team(19).players){
+   ensurePlayerV2(p,19)
+   p.r=temzaStart(p.r,p.age)
+ }
+ s.v11=true
+}
+function growthLimit(p){return p.age<=19?5:p.age<=22?4:p.age<=25?3:p.age<=28?2:1}
+function squadOwner(id){
+ return id===s.id?s:s.owners?.find(o=>o.id===id)||(s.second?.id===id?s.second:null)
+}
+function dayKey(){return s.year+'-'+s.week}
+function dayIndex(o){return o?.weekWork?.key===dayKey()?o.weekWork.day:0}
+function trainingPlan(c,o){
+ const next=s.draw?.[league(c.i)]?.[s.week]?.find(p=>p[0]===c.i||p[1]===c.i)
+ const opp=next?team(next[0]===c.i?next[1]:next[0]):null
+ const tired=c.players.filter(p=>fresh(p)<80||p.inj>0).length
+ const careful=tired>=Math.max(2,Math.round(10-jobScore(o,'manager',1)/12))
+ const tactic=opp&&power(opp)>power(c)+1?'Быстрый выход из обороны':'Позиционная атака'
+ return ['Восстановление','Пас и движение',careful?'Облегчённая работа':'Физподготовка',tactic,'Стандарты','Предматчевая разминка',next?'Активация перед игрой':'Индивидуальная работа']
+}
+function trainOne(c,o,plan,mail,ix=dayIndex(o)){
+ if(ix>=7)return
+ const topic=plan[ix],doc=jobScore(o,'doc'),coach=jobScore(o,'coach')
+ const after=[],rest=[],rehab=[]
+ let points=0,top=null,lead=-1
+ for(const p of c.players){
+   if(p.inj>0){rehab.push(p.n);continue}
+   if(ix===0&&p.age<=22)p.focus=({в:'phys',з:'def',п:'pass',н:'att'})[p.p]
+   const light=fresh(p)<65+doc*.16
+   const delta=light?4:[5,-1,topic==='Физподготовка'?-4:1,-1,0,1,0][ix]
+   const base=light?1:[1,4,5,5,4,2,1][ix]
+   const gain=Math.round(base*(.62+coach/200+mental(p,3)/500))
+   if(light)rest.push(p.n)
+   p.fit=clip(fresh(p)+delta,40,100)
+   if(p.age<=31&&p.r<p.pot){
+     p.playXP=(p.playXP||0)+gain;points+=gain
+     if(gain>lead){lead=gain;top=p.n}
+   }
+   after.push(fresh(p))
+ }
+ if(!o)return
+ o.weekWork={key:dayKey(),day:ix+1,plan}
+ if(!mail)return
+ const manager=o.staff?.find(x=>x.id==='manager')?.name||'Менеджер'
+ const date=s.year+'/'+(s.year+1)+' · Тур '+(s.week+1)+' · День '+(ix+1)
+ const text=['На поле — '+after.length+'. Средняя свежесть — '+(after.length?Math.round(after.reduce((a,b)=>a+b,0)/after.length):0)+'%.',
+   top?'Опыт развития за занятие — '+points+'. В числе лучших — '+top+' (+'+lead+').':'Индивидуальная работа без прироста опыта.',
+   rest.length?'Врач снизил нагрузку для '+rest.join(', ')+'.':'Ограничений нагрузки нет.',
+   rehab.length?'Реабилитация — '+rehab.join(', ')+'.':'В лазарете никого.',
+   ix<6?'Завтра — '+plan[ix+1]+'.':'Недельный план выполнен.'].join(' ')
+ o.trainingMail??=[]
+ o.trainingMail.unshift({date,manager,topic,text,read:false})
+ o.trainingMail.length=Math.min(56,o.trainingMail.length)
+}
+function trainDay(event){
+ if(event?.detail>1||s.done||roundFlow||dayIndex(s)>=7||IS_GUEST&&guestState.ready)return
+ const plan=dayIndex(s)?s.weekWork.plan:trainingPlan(mine(),s)
+ trainOne(mine(),s,plan,true)
+ saveCareer();render()
+ toast('Новое письмо • '+s.trainingMail[0].topic)
 }
 function applyLoad(){
- const mode=s.load
- s.load=0
- if(!mode||!fixture())return
- for(const p of mine().players){
-   if(p.inj>0||(p.loan&&p.loan.to!==s.id))continue
-   p.fit=clip(fresh(p)+(mode===1?8:-7),40,100)
-   if(mode===2&&p.age<=30)p.playXP=(p.playXP||0)+35
+ settleLoanLists()
+ for(const c of s.clubs){
+   const o=squadOwner(c.i)
+   if(o&&dayIndex(o)>=7)continue
+   const plan=dayIndex(o)?o.weekWork.plan:trainingPlan(c,o)
+   for(let d=dayIndex(o);d<7;d++)trainOne(c,o,plan,!!o,d)
  }
- note('Подготовка к туру '+(s.week+1)+' • '+loads[mode])
+ s.load=0
+}
+function trainingLink(){
+ const unread=(s.trainingMail||[]).filter(x=>!x.read).length
+ return btn('Почта штаба'+(unread?' · '+unread+' новых':''),'trainingInbox()')
+}
+function trainingInbox(){
+ const mail=s.trainingMail||[]
+ modal('Почта • Тренировки',mail.map((x,i)=>'<details '+(i?'':'open')+'><summary>'+escapeText(x.date+' • '+x.topic)+'</summary><small>'+escapeText(x.manager)+'</small><p>'+escapeText(x.text)+'</p></details>').join('')||'<p>Первый отчёт появится после занятия.</p>')
+ for(const x of mail)x.read=true
+ saveCareer();render()
 }
 function practice(){
- const squad=mine().players.filter(p=>!p.loan||p.loan.to===s.id)
- const tired=squad.filter(p=>!p.inj&&fresh(p)<80).length
- return '<small>Свежесть ниже 80% • '+tired+'　Травмы • '+squad.filter(p=>p.inj>0).length+'</small><div class="loadRow">'+loads.map((label,i)=>'<button aria-pressed="'+((s.load||0)===i)+'" onclick="planLoad('+i+')">'+label+'</button>').join('')+'</div><p class="mini">'+['Без изменений перед матчем.','+8 к свежести здоровых игроков перед матчем, максимум 100.','−7 к свежести здоровых игроков. До 30 лет включительно получают +35 очков развития из 1000.'][s.load||0]+' После тура режим сбросится.</p>'
+ const i=dayIndex(s),plan=i?s.weekWork.plan:trainingPlan(mine(),s)
+ const name=s.staff.find(x=>x.id==='manager')?.name||'Менеджер'
+ return '<b>'+escapeText(name)+'</b><small> · План менеджера</small>'+plan.map((t,k)=>row((k<i?'✓ ':'')+'День '+(k+1),k===i?'<b class="green">'+t+'</b>':t)).join('')+
+   '<div class="row wrap">'+(!D.open&&i<7&&!s.done?'<button onclick="trainDay(event)">Провести день</button>':'')+(!D.open?trainingLink():'')+'</div><small>До матча штаб выполнит оставшиеся занятия автоматически.</small>'
 }
+
 function weekDesk(){
  if(s.done)return ''
  const powerNow=power(mine())
@@ -36,7 +122,7 @@ function weekDesk(){
    const delta=Math.round(power(opp)-powerNow)
    return '<div class="fixture24"><small>'+week+' · '+(home?'Дома':'Выезд')+'</small>'+club(opp.i)+'<b class="'+(delta>0?'red':'green')+'">'+(delta>0?'+':'')+delta+'</b></div>'
  }).join('')+'<small>Разница в силе составов. Плюс означает, что соперник сильнее.</small>'),
- box('Подготовка к туру '+(s.week+1),fixture()?'<div id="practice">'+practice()+'</div>':'У команды выходной.')+box('Касса',cashHint()+btn('Прогноз по турам →','go(6)')))
+ box('Подготовка к туру '+(s.week+1),'<div id="practice">'+practice()+'</div>')+box('Касса',cashHint()+btn('Прогноз по турам →','go(6)')))
 }
 function forecast(ticket=s.ticket){
  const sp=SPONSORS.find(x=>x.id===s.sponsor)

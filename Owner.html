@@ -195,7 +195,7 @@ const coaches=[['Клубный тренер',0,0],['Специалист по �
 let s,page=0,filter='',position='',view=0,timer
 function init(id){
 s={id,trophies:[],strategy:0,limit:30,wallet:80,cap:2,mode:0,autoLive:true,year:2024,cash:(rates[id]-59)*1.7,fan:70,seat:20+(rates[id]-64),ticket:24,academy:0,coach:0,log:[],past:[],clubs:db.map(([name,players],i)=>({i,name,players:players.map(([n,p,m,g,rate],k)=>({n,p,m,g,r:rate??clip(Math.round(rates[i]-11+12*m/((i<16?30:i<20?34:38)*90)+Math.min(8,g*.45)),48,96),age:i===19?startAges[k]:undefined,uid:i*100+k}))}))}
-ensureV2();season();initCups();page=0;view=league(id);filter='';position=''
+seedProspects();ensureV2();season();initCups();page=0;view=league(id);filter='';position=''
 }
 const team=i=>s.clubs[i],mine=()=>team(s.id),teams=l=>s.clubs.filter(c=>league(c.i)==l),best=c=>[...c.players].sort((a,b)=>b.r-a.r),power=c=>sum(best(c).slice(0,11).map(p=>p.r))/11+(c.i===s.id?coaches[s.coach][1]:0),price=p=>Math.round(35*Math.pow(1.132,p.r-60))/100,wage=p=>.005+price(p)*.004
 function schedule(l){
@@ -236,28 +236,114 @@ function leagueRun(limit=5){
  })
 }
 const loads=['Обычная','Восстановление','Интенсивная']
-function planLoad(i){
- if(!fixture()||s.done||!loads[i])return
- s.load=i
- saveCareer()
- for(const id of ['practiceModal','practice']){const panel=document.getElementById(id);if(panel)panel.innerHTML=practice()}
+const skillNames=['Решения','Самообладание','Дисциплина','Обучаемость','Стойкость']
+function mental(p,k){
+ return clip(Math.round(50+_hashU((p.uid??0)*113+k*719+59)%41+(p.mind?.[k]||0)),1,99)
+}
+const jobSkills={manager:['Тактика','Планирование'],coach:['Обучение','Мотивация'],doc:['Профилактика','Восстановление'],acad:['Наставничество','Отбор'],sd:['Переговоры','Оценка сделок'],scout:['Наблюдение','Анализ'],comm:['Маркетинг','Работа с трибунами']}
+function jobScore(profile,id,k=0){
+ const person=id==='coach'?profile?.coachInfo:profile?.staff?.find(x=>x.id===id)
+ let name=(person?.name||'Штаб '+(profile?.id??0))+id
+ let seed=0
+ for(let i=0;i<name.length;i++)seed=Math.imul(seed,31)+name.charCodeAt(i)|0
+ return clip(Math.round((person?.skills?.[k]??(58+_hashU(seed+k*71)%26))+((person?.lvl||1)-1)*4+((person?.mood??75)-75)*.09+((person?.loyalty??person?.trust??75)-75)*.06),1,99)
+}
+function staffLine(id){
+ const key=id.replace('staff:','')
+ return jobSkills[key].map((n,i)=>n+' '+jobScore(s,key,i)).join(' · ')
+}
+function temzaStart(r,age){
+ return Math.max(53,r-clip((23-age)*3,0,17))
+}
+function seedProspects(){
+ for(const p of team(19).players){
+   ensurePlayerV2(p,19)
+   p.r=temzaStart(p.r,p.age)
+ }
+ s.v11=true
+}
+function growthLimit(p){return p.age<=19?5:p.age<=22?4:p.age<=25?3:p.age<=28?2:1}
+function squadOwner(id){
+ return id===s.id?s:s.owners?.find(o=>o.id===id)||(s.second?.id===id?s.second:null)
+}
+function dayKey(){return s.year+'-'+s.week}
+function dayIndex(o){return o?.weekWork?.key===dayKey()?o.weekWork.day:0}
+function trainingPlan(c,o){
+ const next=s.draw?.[league(c.i)]?.[s.week]?.find(p=>p[0]===c.i||p[1]===c.i)
+ const opp=next?team(next[0]===c.i?next[1]:next[0]):null
+ const tired=c.players.filter(p=>fresh(p)<80||p.inj>0).length
+ const careful=tired>=Math.max(2,Math.round(10-jobScore(o,'manager',1)/12))
+ const tactic=opp&&power(opp)>power(c)+1?'Быстрый выход из обороны':'Позиционная атака'
+ return ['Восстановление','Пас и движение',careful?'Облегчённая работа':'Физподготовка',tactic,'Стандарты','Предматчевая разминка',next?'Активация перед игрой':'Индивидуальная работа']
+}
+function trainOne(c,o,plan,mail,ix=dayIndex(o)){
+ if(ix>=7)return
+ const topic=plan[ix],doc=jobScore(o,'doc'),coach=jobScore(o,'coach')
+ const after=[],rest=[],rehab=[]
+ let points=0,top=null,lead=-1
+ for(const p of c.players){
+   if(p.inj>0){rehab.push(p.n);continue}
+   if(ix===0&&p.age<=22)p.focus=({в:'phys',з:'def',п:'pass',н:'att'})[p.p]
+   const light=fresh(p)<65+doc*.16
+   const delta=light?4:[5,-1,topic==='Физподготовка'?-4:1,-1,0,1,0][ix]
+   const base=light?1:[1,4,5,5,4,2,1][ix]
+   const gain=Math.round(base*(.62+coach/200+mental(p,3)/500))
+   if(light)rest.push(p.n)
+   p.fit=clip(fresh(p)+delta,40,100)
+   if(p.age<=31&&p.r<p.pot){
+     p.playXP=(p.playXP||0)+gain;points+=gain
+     if(gain>lead){lead=gain;top=p.n}
+   }
+   after.push(fresh(p))
+ }
+ if(!o)return
+ o.weekWork={key:dayKey(),day:ix+1,plan}
+ if(!mail)return
+ const manager=o.staff?.find(x=>x.id==='manager')?.name||'Менеджер'
+ const date=s.year+'/'+(s.year+1)+' · Тур '+(s.week+1)+' · День '+(ix+1)
+ const text=['На поле — '+after.length+'. Средняя свежесть — '+(after.length?Math.round(after.reduce((a,b)=>a+b,0)/after.length):0)+'%.',
+   top?'Опыт развития за занятие — '+points+'. В числе лучших — '+top+' (+'+lead+').':'Индивидуальная работа без прироста опыта.',
+   rest.length?'Врач снизил нагрузку для '+rest.join(', ')+'.':'Ограничений нагрузки нет.',
+   rehab.length?'Реабилитация — '+rehab.join(', ')+'.':'В лазарете никого.',
+   ix<6?'Завтра — '+plan[ix+1]+'.':'Недельный план выполнен.'].join(' ')
+ o.trainingMail??=[]
+ o.trainingMail.unshift({date,manager,topic,text,read:false})
+ o.trainingMail.length=Math.min(56,o.trainingMail.length)
+}
+function trainDay(event){
+ if(event?.detail>1||s.done||roundFlow||dayIndex(s)>=7||IS_GUEST&&guestState.ready)return
+ const plan=dayIndex(s)?s.weekWork.plan:trainingPlan(mine(),s)
+ trainOne(mine(),s,plan,true)
+ saveCareer();render()
+ toast('Новое письмо • '+s.trainingMail[0].topic)
 }
 function applyLoad(){
- const mode=s.load
- s.load=0
- if(!mode||!fixture())return
- for(const p of mine().players){
-   if(p.inj>0||(p.loan&&p.loan.to!==s.id))continue
-   p.fit=clip(fresh(p)+(mode===1?8:-7),40,100)
-   if(mode===2&&p.age<=30)p.playXP=(p.playXP||0)+35
+ settleLoanLists()
+ for(const c of s.clubs){
+   const o=squadOwner(c.i)
+   if(o&&dayIndex(o)>=7)continue
+   const plan=dayIndex(o)?o.weekWork.plan:trainingPlan(c,o)
+   for(let d=dayIndex(o);d<7;d++)trainOne(c,o,plan,!!o,d)
  }
- note('Подготовка к туру '+(s.week+1)+' • '+loads[mode])
+ s.load=0
+}
+function trainingLink(){
+ const unread=(s.trainingMail||[]).filter(x=>!x.read).length
+ return btn('Почта штаба'+(unread?' · '+unread+' новых':''),'trainingInbox()')
+}
+function trainingInbox(){
+ const mail=s.trainingMail||[]
+ modal('Почта • Тренировки',mail.map((x,i)=>'<details '+(i?'':'open')+'><summary>'+escapeText(x.date+' • '+x.topic)+'</summary><small>'+escapeText(x.manager)+'</small><p>'+escapeText(x.text)+'</p></details>').join('')||'<p>Первый отчёт появится после занятия.</p>')
+ for(const x of mail)x.read=true
+ saveCareer();render()
 }
 function practice(){
- const squad=mine().players.filter(p=>!p.loan||p.loan.to===s.id)
- const tired=squad.filter(p=>!p.inj&&fresh(p)<80).length
- return '<small>Свежесть ниже 80% • '+tired+'　Травмы • '+squad.filter(p=>p.inj>0).length+'</small><div class="loadRow">'+loads.map((label,i)=>'<button aria-pressed="'+((s.load||0)===i)+'" onclick="planLoad('+i+')">'+label+'</button>').join('')+'</div><p class="mini">'+['Без изменений перед матчем.','+8 к свежести здоровых игроков перед матчем, максимум 100.','−7 к свежести здоровых игроков. До 30 лет включительно получают +35 очков развития из 1000.'][s.load||0]+' После тура режим сбросится.</p>'
+ const i=dayIndex(s),plan=i?s.weekWork.plan:trainingPlan(mine(),s)
+ const name=s.staff.find(x=>x.id==='manager')?.name||'Менеджер'
+ return '<b>'+escapeText(name)+'</b><small> · План менеджера</small>'+plan.map((t,k)=>row((k<i?'✓ ':'')+'День '+(k+1),k===i?'<b class="green">'+t+'</b>':t)).join('')+
+   '<div class="row wrap">'+(!D.open&&i<7&&!s.done?'<button onclick="trainDay(event)">Провести день</button>':'')+(!D.open?trainingLink():'')+'</div><small>До матча штаб выполнит оставшиеся занятия автоматически.</small>'
 }
+
 function weekDesk(){
  if(s.done)return ''
  const powerNow=power(mine())
@@ -266,7 +352,7 @@ function weekDesk(){
    const delta=Math.round(power(opp)-powerNow)
    return '<div class="fixture24"><small>'+week+' · '+(home?'Дома':'Выезд')+'</small>'+club(opp.i)+'<b class="'+(delta>0?'red':'green')+'">'+(delta>0?'+':'')+delta+'</b></div>'
  }).join('')+'<small>Разница в силе составов. Плюс означает, что соперник сильнее.</small>'),
- box('Подготовка к туру '+(s.week+1),fixture()?'<div id="practice">'+practice()+'</div>':'У команды выходной.')+box('Касса',cashHint()+btn('Прогноз по турам →','go(6)')))
+ box('Подготовка к туру '+(s.week+1),'<div id="practice">'+practice()+'</div>')+box('Касса',cashHint()+btn('Прогноз по турам →','go(6)')))
 }
 function forecast(ticket=s.ticket){
  const sp=SPONSORS.find(x=>x.id===s.sponsor)
@@ -414,7 +500,7 @@ function shirtName(p,ci){return (ci===19&&p.uid>=1900&&p.uid<1934?'№'+shirt(p.
 function potentialText(p){return p.studied?String(p.pot):'Скрыт'}
 function scoutDuration(){
   const facScout=typeof v25FacilityLevel==='function'?Math.max(0,v25FacilityLevel('scout')-1):0
-  return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2))
+  return Math.max(1,3-districtEffects().scout-((s.staff.find(x=>x.id==='scout')?.lvl||1)-1)-Math.floor(facScout/2)-(jobScore(s,"scout")>=84?1:0))
 }
 function scoutControl(p){
  if(p.studied)return '<span class="badge-acad" style="background:#133d2c;border:1px solid #2d8a62;color:#7ef2ba">Изучен</span> <small class="green">Потенциал '+p.pot+'</small>'
@@ -453,32 +539,31 @@ function devPanel(p){
  const hist=(p.career&&p.career.length)?('<div style="margin-top:8px"><small><b>История карьеры по сезонам:</b></small>'+
    tbl('Сезон|Клуб|И|Г|А|Оц.|Рейт.',p.career.slice(-6).reverse().map(h=>'<tr><td>'+h.season+'</td><td>'+escapeText(h.club)+'</td><td>'+h.apps+'</td><td>'+h.goals+'</td><td>'+h.assists+'</td><td>'+h.avgRating+'</td><td><b>'+h.ovr+'</b></td></tr>').join(''))+'</div>'):''
  const valTrend=(p.valHistory&&p.valHistory.length>1)?'<small>Динамика цены: '+p.valHistory.slice(-4).map(v=>v.season+': '+fmt(v.val)).join(' → ')+'</small>':''
- return '<section class="devPanel"><div class="row wrap"><b>Текущие характеристики</b><span class="badge-acad">'+stage+'</span>'+scoutControl(p)+'</div><div class="devGrid">'+labels.map((n,i)=>'<div><div class="row"><small>'+n+'</small><b>'+attr(p,i)+'</b></div><meter min="0" max="99" value="'+attr(p,i)+'"></meter></div>').join('')+'</div><div class="row wrap"><small>Рейтинг за сезон '+(diff>0?'+':'')+diff+'</small><small>Тренировочный цикл '+Math.floor((p.xp||0)/10)+'%</small></div>'+valTrend+hist+'<small>Рост зависит от возраста (16–22 активный рост, 23–29 пик, 30+ плавный спад с учётом позиции), практики, оценок, морали и уровня тренировочной базы.</small></section>'
+ return '<section class="devPanel"><div class="row wrap"><b>Текущие характеристики</b><span class="badge-acad">'+stage+'</span>'+scoutControl(p)+'</div><div class="devGrid">'+labels.concat(skillNames).map((n,i)=>'<div><div class="row"><small>'+n+'</small><b>'+(i<6?attr(p,i):mental(p,i-6))+'</b></div><meter min="0" max="99" value="'+(i<6?attr(p,i):mental(p,i-6))+'"></meter></div>').join('')+'</div><div class="row wrap"><small>Рейтинг за сезон '+(diff>0?'+':'')+diff+'</small><small>Тренировочный цикл '+Math.floor((p.xp||0)/10)+'%</small></div>'+valTrend+hist+'<small>Рост зависит от возраста (16–22 активный рост, 23–29 пик, 30+ плавный спад с учётом позиции), практики, оценок, морали и уровня тренировочной базы.</small></section>'
 }
 function progressRound(){
  const facilities=districtEffects().growth
  const baseLvl=typeof v25FacilityLevel==='function'?v25FacilityLevel('base'):1
- const loadBonus=s.load===2?14:s.load===1?-4:4
- function processPlayer(p,own,junior=false){
+ const loadBonus=0
+ function processPlayer(p,own,junior=false,profile=null){
    if(p.watch>0&&--p.watch===0){p.studied=true;note('Отчёт скаута • '+p.n+' · рейтинг '+p.r+' · потенциал '+p.pot)}
-   if(!own&&!p.playXP&&!junior)return
-   if(own)p.seasonBase??=p.r
+   if(!own&&!p.playXP&&!junior&&p.age>24)return
+   p.seasonBase??=p.r
    const play=p.playXP||0
    delete p.playXP
    if(p.inj>0||p.age>31)return
    // Realistic age curve: 16-22 high growth, 23-29 prime micro-growth, 30-31 minimal
-   const speed=p.age<=19?1.22:p.age<=22?1.0:p.age<=25?.62:p.age<=29?.34:.12
+   const speed=p.age<=19?1.22:p.age<=22?1.0:p.age<=25?.78:p.age<=29?.34:.12
    const moraleMult=clip(((p.morale??76)-50)/50+0.55,0.7,1.25)
    const facBonus=own?(Math.min(15,facilities*2)+(baseLvl-1)*6+loadBonus):0
-   p.xp=(p.xp||0)+Math.round(speed*moraleMult*((junior?46:24)+play+facBonus))
+   const mentoring=junior?jobScore(s,'acad'):profile?jobScore(profile,'coach'):70
+   const skill=clip(.67+mental(p,3)*.003+mentoring*.0018,.75,1.13)
+   const room=Math.max(0,p.pot-p.r)
+   if(!room||p.r-p.seasonBase>=growthLimit(p)){p.xp=0;return}
+   const taper=room<3?.76:1
+   p.xp=(p.xp||0)+Math.round(skill*taper*speed*moraleMult*((junior?54:7)+play+facBonus))
    if(p.xp<1000)return
    p.xp-=1000
-   // Prime breakout: strong average rating (>=7.3) in 23-28 can nudge potential +1
-   const st=pst(p)
-   if(p.age>=23&&p.age<=28&&st[0]>=8&&(st[12]/Math.max(1,st[13]*10))>=7.3&&p.pot<95&&p.r>=p.pot){
-     p.pot=Math.min(96,p.pot+1)
-   }
-   if(p.r>=p.pot)return
    ++p.r
    if(p.focus&&p.focus!=='all'){
      const slot=({pass:p.p==='в'?4:1,att:0,def:p.p==='в'?1:4,phys:p.p==='в'?3:5})[p.focus]
@@ -486,7 +571,7 @@ function progressRound(){
    }
    if(own)note('Развитие • '+p.n+' · '+(p.r-1)+' → '+p.r)
  }
- for(const c of s.clubs)for(const p of c.players)processPlayer(p,c===mine())
+ for(const c of s.clubs){const o=squadOwner(c.i);for(const p of c.players)processPlayer(p,c===mine(),false,o)}
  for(const y of s.youth)processPlayer(y,true,true)
  for(const t of trialPool)if(!t.signed)processPlayer(t.y,false,false)
 }
@@ -662,7 +747,7 @@ function localPlan(c,other){
 function lineup(c,plan){
   let form=plan.formation.split('-').map(Number),need=[1,...form]
   let left=c.players.filter(p=>!(p.inj>0)&&!(p.loan&&p.loan.to!==c.i)).slice()
-  if(left.length<11)left=c.players.slice()
+  if(left.length<11)left.push(...c.players.filter(p=>p.inj&&(!p.loan||p.loan.to===c.i)))
   let xi=[]
   let youthBoost=(c===mine()&&s.phil&&s.phil.youth>=65)?(s.phil.youth-60)*0.08:0
   let value=p=>p.r-(100-fresh(p))*(.075+plan.rotation*.12)+((p.morale??76)-75)*0.06+(p.academy?youthBoost:0)
@@ -677,9 +762,10 @@ function lineup(c,plan){
   return {c,xi,bench:left,used:[],plan,subs:[],played:new Map(),shots:0,sot:0,xg:0,ball:0,score:0,corners:0,fouls:0,yc:0,rc:0,saves:0,passes:0,passOk:0,bigChances:0,tackles:0,interceptions:0,mom:0,vipBoost:0}
 }
 function activeSlots(side){return side.xi.filter(t=>!t.red)}
-function swap(side,m,forceAcademy=false){
+function swap(side,m,forceAcademy=false,forced=null){
   if(side.subs.length>=5)return null
   let candidates=side.xi.filter(t=>t.k&&!t.red&&t.on===0&&side.bench.some(p=>p.p===t.pos&&!(p.inj>0)))
+  if(forced)candidates=side.xi.includes(forced)&&!forced.red&&side.bench.some(p=>p.p===forced.pos&&!p.inj)?[forced]:[]
   if(!candidates.length)return null
   candidates.sort((a,b)=>{
     let sa=(a.yc?15:0)+(100-fresh(a.p))+(a.rate<6.1?10:0)-a.p.r*0.2
@@ -695,7 +781,7 @@ function swap(side,m,forceAcademy=false){
   t.off=m
   side.used.push({...t,p:out,off:m})
   side.subs.push([m,out.n,p.n])
-  side.played.set(out,m-t.on)
+  // Minutes are recorded once at full time.
   Object.assign(t,{p,on:m,off:0,yc:0,red:false,g:0,a:0,xg:0,sh:0,sot:0,kp:0,tk:0,sv:0,rate:6.4,base:p.r-(100-fresh(p))*.12+((p.morale??76)-75)*0.05})
   return {out:out.n,in:p.n,m}
 }
@@ -715,12 +801,12 @@ function strength(side,m){
     let capBonus=(isUser&&s.roles&&s.roles.cap===t.p.uid)?1.2:0
     let fatigue=(m-t.on)*(style==='press'?.092:.052)*(t.k?1:.15)*fMult*(1+(t.p.r-attr(t.p,5))*.012)
     let oopPen=t.p.p===idealPos[t.k]?0:(t.k===0||t.p.p==='в'?9:3.2)
-    l[t.k]+=t.base+(attr(t.p,[1,4,1,0][t.k])-t.p.r)*.2+(attr(t.p,3)-t.p.r)*.08+fBonus+capBonus-fatigue-oopPen;n[t.k]++
+    l[t.k]+=t.base+(mental(t.p,0)-70)*.045+(attr(t.p,[1,4,1,0][t.k])-t.p.r)*.2+(attr(t.p,3)-t.p.r)*.08+fBonus+capBonus-fatigue-oopPen;n[t.k]++
   }
   let activeCount=n[0]+n[1]+n[2]+n[3]
   let redPenalty=(11-activeCount)*5.5
   let [g,d,h,a]=l.map((v,i)=>n[i]?(v/n[i]+coachBonus):(60-redPenalty))
-  let vip=side.vipBoost||0
+  let vip=(side.vipBoost||0)+(side.spirit||0)+((side.boss??70)-70)*.045
   return {
     def:g*.29+d*.53+h*.18+(n[1]-4)*1.9+(style==='counter'?1.8:0)-philAtk*0.35-redPenalty*0.7+vip*0.4,
     mid:h*.65+d*.2+a*.15+(n[2]-4)*1.6+(style==='control'?4:style==='press'?2.2:0)-redPenalty*0.8+vip*0.7,
@@ -765,31 +851,123 @@ const COMM_SAVE=['Блестящий сейв голкипера!','Вратар
 const COMM_MISS=['Мяч проходит рядом со штангой','Выше ворот после мощного удара','Неточный удар из выгодной позиции','Защитник успевает заблокировать траекторию']
 const COMM_WOOD=['ШТАНГА! Звенит каркас ворот!','ПЕРЕКЛАДИНА! Буквально сантиметров не хватило!']
 
+let onPitch=null
 function match(a,b,cup=false,meta=null){
+ return simulateGame(a,b,cup,meta,false).next().value
+}
+function* timedMatch(a,b,cup=false,meta=null){
+ if(!roundFlow||s.autoLive===false||airAuto||![a,b].includes(s.id))return match(a,b,cup,meta)
+ const it=simulateGame(a,b,cup,meta,true)
+ const first=it.next()
+ const state={it,result:null,record:first.value}
+ onPitch=state;s.last=first.value
+ yield {kind:'live'}
+ if(onPitch===state)stepPitch(true)
+ s.last.playedLive=true
+ return state.result
+}
+function stepPitch(finish=false){
+ const game=onPitch
+ if(!game)return
+ do{
+   const step=game.it.next()
+   if(step.done){
+     game.result=step.value
+     s.last.vipUsed=!!game.record.vipUsed
+     onPitch=null
+   }
+ }while(finish&&onPitch)
+ liveCursor=s.last.events.length
+ if(session24&&(finish||!onPitch||s.last.minute%3===0||s.last.events.at(-1)?.type==='ht'))broadcastGame()
+}
+function broadcastGame(){
+ const r=s.last
+ const feed={a:r.a,b:r.b,minute:r.minute??r.events.at(-1).m,score:r.events.at(-1).score,text:r.events.at(-1).text}
+ roomRequest('meta',undefined,undefined,{...buildGuestMeta(),feed}).catch(()=>{})
+}
+function showLiveFeed(feed){
+ if(!IS_GUEST||!document.body?.append)return
+ let bar=document.getElementById('simFeed')
+ if(!feed){bar?.remove();return}
+ if(!bar){bar=document.createElement('div');bar.id='simFeed';bar.style.cssText='position:fixed;bottom:14px;left:3%;width:min(520px,94%);background:#10253a;color:white;padding:12px;z-index:9999;border-radius:12px;pointer-events:none';document.body.append(bar)}
+ bar.textContent=feed.minute+"′ · "+titleOf(feed.a)+' '+feed.score.join(' : ')+' '+titleOf(feed.b)+' · '+feed.text
+}
+function adaptGame(side,other,m){
+ const diff=side.score-other.score,coach=side.boss
+ const late=m>=72
+ let style=side.plan.style
+ if(side.order==='attack')style='press'
+ else if(side.rc>other.rc&&diff>=0)style='counter'
+ else if(diff<0&&(late||coach>=68))style='press'
+ else if(diff>0&&late)style='counter'
+ else if(other.plan.style==='press'&&coach>=78&&diff===0)style='counter'
+ else if(style==='press'&&late&&diff===0)style='balance'
+ side.plan.style=style
+ return style
+}
+
+function* simulateGame(a,b,cup,meta,interactive){
   let A=team(a),B=team(b),user=[a,b].includes(s.id)
   let humanOwnersHit=(typeof getAllHumanOwners==='function'?getAllHumanOwners():(s.second?[s.second]:[])).filter(o=>o&&o.id!==s.id&&(o.id===a||o.id===b))
   let secondSide=humanOwnersHit.length>0||!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id)),detail=user||secondSide
   let derbyHeat=(typeof getClubRelation==='function'&&getClubRelation(a,b)<=-25)?1.22:1
   for(let p of A.players)ensurePlayerV2(p,a)
   for(let p of B.players)ensurePlayerV2(p,b)
-  let sides=[A,B].map((c,i)=>lineup(c,c===mine()&&s.plan&&!cup?s.plan:c.i===s.second?.id&&c!==mine()&&(cup?s.second.cupPlan:s.second.move)?.formation?(cup?s.second.cupPlan:s.second.move):localPlan(c,i?A:B)))
+  const weather=pick(['Ясно','Облачно','Ясно','Дождь','Ветер']),strict=.83+Math.random()*.34
+  const sides=[A,B].map((c,i)=>{
+    const owner=squadOwner(c.i),human=owner&&owner!==s
+    const chosen=human?(cup?(owner.cupPlan||owner.move):owner.move):owner===s&&!cup?s.plan:null
+    const side=lineup(c,{...(chosen?.formation?chosen:localPlan(c,i?A:B))})
+    side.owner=owner
+    side.boss=jobScore(owner||{id:c.i},'manager')
+    side.motivation=jobScore(owner||{id:c.i},'coach',1)
+    side.spirit=0
+    return side
+  })
   let stoppage=1+Math.floor(Math.random()*5),totalMin=90+stoppage
   let events=[],shots=[],names=[],stats,initial=sides.map(o=>o.xi.map(t=>[t.p.n,t.k,t.y,t.p.uid]))
   let userSideIdx=a===s.id?0:b===s.id?1:-1
   let momentum=0 // -100..+100 (positive = home)
   if(detail)events.push({m:0,type:'kickoff',i:0,text:'Стартовый свисток! '+A.name+' принимает '+B.name+'.',score:[0,0],key:true})
+  if(detail)events[0].text+=' • '+weather+' • Судья: '+(strict>1.06?'строгий':strict<.94?'либеральный':'умеренный')
+  const active=interactive?{a,b,events,shots,initial,stoppage,round:cup?s.week:s.week+1,cup,title:meta?.title||L[league(a)]+' · Тур '+(s.week+1),stage:meta?.stage||'',crowd:meta?.crowd||0,heat:meta?.heat||0,minute:0,teams:sides.map(o=>({score:0,style:o.plan.style,form:o.plan.formation}))}:null
+  if(active)yield active
   for(let m=1;m<=totalMin;m++){
-    if(m===46&&detail)events.push({m:45,type:'ht',i:0,text:'Перерыв. Счёт '+sides[0].score+' : '+sides[1].score+'. Можно обратиться к команде из ложи владельца.',score:[sides[0].score,sides[1].score],key:true})
+    if(active&&m>1){
+      active.minute=m-1
+      sides.forEach((o,i)=>Object.assign(active.teams[i],{score:o.score,style:o.plan.style}))
+      if(m===46)events.push({m:45,type:'ht',key:true,text:'Перерыв • Штаб обсуждает план второго тайма',score:sides.map(o=>o.score)})
+      yield active
+    }
+    if(active?.order){
+      const side=sides[userSideIdx]
+      side.order=active.order
+      if(side.order==='youth')side.wantYouth=true
+      if(side.order==='attack')side.plan.style='press'
+      side.vipBoost=side.order==='bonus'?2:side.order==='support'?1.5:.6
+      delete active.order
+      stats=null
+    }
+    if([46,61,72,81].includes(m)){
+      for(const [i,o] of sides.entries()){
+        const prev=o.plan.style,now=adaptGame(o,sides[1-i],m)
+        if(m===46)o.spirit=clip(o.spirit*.5+(o.motivation-62)*.05,-2,2)
+        if(detail&&(now!==prev||m===46))events.push({m,i,type:'tactics',key:true,score:sides.map(o=>o.score),text:o.c.name+' • '+(m===46?'Разговор в раздевалке. ':'')+'План тренера — '+styles[now]})
+      }
+      stats=null
+    }
+    if(m===46&&detail&&!active)events.push({m:45,type:'ht',i:0,text:'Перерыв. Счёт '+sides[0].score+' : '+sides[1].score+'. Можно обратиться к команде из ложи владельца.',score:[sides[0].score,sides[1].score],key:true})
     if([56,64,72,80,86].includes(m)){
       for(let si=0;si<2;si++){
         let side=sides[si]
         if(side.subs.length<5&&(m>=64||side.score<sides[1-si].score||Math.random()<0.55)){
-          let sw=swap(side,m,si===userSideIdx&&s.phil&&s.phil.youth>=75&&m===72)
+          let sw=swap(side,m,side.wantYouth||si===userSideIdx&&s.phil&&s.phil.youth>=75&&m===72)
+          if(sw)side.wantYouth=false
           if(sw&&detail)events.push({m,type:'sub',i:si,text:'Замена у '+side.c.name+': уходит '+sw.out+', выходит '+sw.in+'.',score:[sides[0].score,sides[1].score],key:false})
         }
       }
     }
-    if(m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
+    if(!stats||m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
     let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
     let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0);let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
@@ -799,6 +977,7 @@ function match(a,b,cup=false,meta=null){
     let pCnt=3+Math.floor(Math.random()*5)
     let tactEdge=(style==='control'&&against==='counter'?0.03:style==='control'&&against==='press'?-0.035:style==='counter'&&against==='press'?0.025:0)
     let passAcc=clip(0.74+(stats[i].mid-72)*0.0045+(style==='control'?0.05:style==='counter'?-0.04:0)+tactEdge,0.62,0.93)
+    passAcc=clip(passAcc-(weather==='Дождь'?.045:weather==='Ветер'?.025:0),.45,.97)
     side.passes+=pCnt;side.passOk+=Math.round(pCnt*passAcc)
     momentum=clip(momentum*0.86+(i===0?8:-8),-60,60)
 
@@ -807,15 +986,15 @@ function match(a,b,cup=false,meta=null){
     if(Math.random()<foulChance){
       opp.fouls++
       let fouler=pickSlot(opp,[0,4,4,1])
-      let cardRoll=Math.random()
+      let cardRoll=Math.random()/strict*clip(1+(mental(fouler.p,2)-70)*.009,.65,1.3)
       if(cardRoll<0.011&&!fouler.red){
-        fouler.red=true;opp.rc++
+        fouler.red=true;fouler.off=m;opp.rc++
         if(detail)events.push({m,type:'red',i:1-i,name:fouler.p.n,text:'КРАСНАЯ КАРТОЧКА! '+fouler.p.n+' ('+opp.c.name+') удалён за грубый фол! Команда остаётся в меньшинстве.',score:[sides[0].score,sides[1].score],key:true})
         stats=sides.map(o=>strength(o,m))
       }else if(cardRoll<0.14&&!fouler.red){
         fouler.yc++;opp.yc++
         if(fouler.yc>=2){
-          fouler.red=true;opp.rc++
+          fouler.red=true;fouler.off=m;opp.rc++
           if(detail)events.push({m,type:'red',i:1-i,name:fouler.p.n,text:'ВТОРАЯ ЖЁЛТАЯ и УДАЛЕНИЕ! '+fouler.p.n+' ('+opp.c.name+') покидает поле.',score:[sides[0].score,sides[1].score],key:true})
           stats=sides.map(o=>strength(o,m))
         }else if(detail){
@@ -824,11 +1003,11 @@ function match(a,b,cup=false,meta=null){
       }
       // Rare minor injury (reduced by Medical Center)
       let medLvl=i===userSideIdx&&typeof v25FacilityLevel==='function'?v25FacilityLevel('med'):1
-      if(!cup&&Math.random()<0.008*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.32,1-districtEffects().inj*0.02-(medLvl-1)*0.11):1)){
+      if(!cup&&Math.random()<0.008*clip(1-(jobScore(side.owner,'doc')-70)*.01,.6,1.4)*(i===userSideIdx&&typeof districtEffects==='function'?Math.max(0.32,1-districtEffects().inj*0.02-(medLvl-1)*0.11):1)){
         let victim=pickSlot(side,[0,2,4,4])
         if(victim&&!victim.red){
-          victim.p.inj=1+Math.floor(Math.random()*2)
-          let sw=swap(side,m)
+          victim.p.inj=1+(Math.random()<clip(.5-(mental(victim.p,4)-70)*.012,.15,.85)?1:0)
+          let sw=swap(side,m,false,victim)
           if(detail)events.push({m,type:'injury',i,name:victim.p.n,text:'Повреждение у '+victim.p.n+' ('+side.c.name+'). '+(sw?'Вынужденная замена на '+sw.in+'.':'Продолжает игру через боль.'),score:[sides[0].score,sides[1].score],key:true})
         }
       }
@@ -867,7 +1046,7 @@ function match(a,b,cup=false,meta=null){
     if(style==='counter'&&against==='press')gap+=5
     if(style==='press'&&against==='control')gap+=3
     if(style==='control'&&against==='counter')gap+=2
-    let shotProb=clip(.228+gap*.0042+(style==='counter'?.022:0)+(m>75&&side.score<opp.score?.038:0),.11,.38)
+    let shotProb=clip(.228+(passAcc-.75)*.14+gap*.0042+(style==='counter'?.022:0)+(m>75&&side.score<opp.score?.038:0),.11,.38)
     if(Math.random()>shotProb)continue
 
     let shooter=pickSlot(side,[0,1,3,7])
@@ -879,8 +1058,14 @@ function match(a,b,cup=false,meta=null){
     if(isCorner)side.corners++
     let gtype=isCorner?'после углового':quality>0.82?'в контратаке':quality<0.28?'дальним ударом':Math.random()<0.22?'головой':'с игры'
     let chance=clip(.042+.205*quality**1.85+.0032*gap+.0019*(attr(shooter.p,0)-stats[i].att)-((attr(gk.p,0)+attr(gk.p,5))/2-76)*0.0022,.022,.56)
+    chance=clip(chance+(mental(shooter.p,1)-70)*(m>75?.00095:.00047)+(mental(assister.p,0)-70)*.0005-(weather==='Ветер'?.006:0),.02,.58)
     let roll=Math.random()
     let goal=roll<chance
+    if(goal){
+      side.spirit=clip(side.spirit+1,-3,3)
+      opp.spirit=clip(opp.spirit-1.4+(opp.motivation-65)*.03,-3,3)
+      stats=null
+    }
     let wood=!goal&&roll<chance+0.032
     let saved=!goal&&!wood&&Math.random()<.47
     let kind=goal?'Гол':wood?'Штанга':saved?'Сейв':'Мимо'
@@ -936,10 +1121,11 @@ function match(a,b,cup=false,meta=null){
       if(detail)ratings[i].push({n:t.p.n,p:t.p.p,uid:t.p.uid,mins,g:t.g,a:t.a,sh:t.sh,sv:t.sv,yc:t.yc,rc:t.red?1:0,r,acad:!!t.p.academy})
       if(r>motm.rating){motm={name:t.p.n,rating:r,team:i}}
       if(!cup&&c===mine()&&mins>0&&t.p.academy&&!s.gradApps.includes(t.p.uid))s.gradApps.push(t.p.uid)
+      if(t.p.loan)t.p.loan.minutes=(t.p.loan.minutes||0)+mins
       recordPlayerMatch(t.p,mins,t,r,lg,cup)
     }
     if(!cup){
-      let medFac=(c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('med')-1):0);let recBonus=(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1)+medFac*1.4:0)
+      let medFac=(c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('med')-1):0);let recBonus=(jobScore(o.owner,'doc',1)-70)*.06+(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1)+medFac*1.4:0)
       for(let p of c.players){
         if(p.inj>0&&!(o.played.get(p)>0))p.inj=Math.max(0,p.inj-(medFac>=3&&Math.random()<0.4?2:1))
         let mins=o.played.get(p)||0
@@ -1065,11 +1251,11 @@ function* stepCupRound(cup,weekLabel){
     let a=active[j*2],b=active[j*2+1]
     const own=a===s.id||b===s.id
     const attendance=own?interest(a,b,stName):null
-    if(own)yield {kind:'preview',html:matchBrief(a,b,stName,cup.title),note:cup.title+' · '+stName}
-    else if(secondCup(a,b))yield {kind:'preview',html:secondPreview(a,b,stName,cup.title),note:'Второй клуб · '+cup.title}
+    if(own)yield {kind:'preview',a,b,stage:stName,html:matchBrief(a,b,stName,cup.title),note:cup.title+' · '+stName}
+    else if(secondCup(a,b))yield {kind:'preview',a,b,stage:stName,html:secondPreview(a,b,stName,cup.title),note:'Второй клуб · '+cup.title}
     let delta=(cupRating(a)-cupRating(b))*.07
     const isClubMatch=typeof a==='number'&&typeof b==='number'
-    const secSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id));const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stName):null;let [x,y]=isClubMatch?match(a,b,true,own?{title:cup.title+' · '+stName,stage:stName,crowd:attendance.crowd,heat:attendance.heat}:secAtt?{title:cup.title+' · '+stName,stage:stName,crowd:secAtt.crowd,heat:secAtt.heat}:null):[goals(1.36+delta),goals(1.36-delta)]
+    const secSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id));const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stName):null;let [x,y]=isClubMatch?(yield* timedMatch(a,b,true,own?{title:cup.title+' · '+stName,stage:stName,crowd:attendance.crowd,heat:attendance.heat}:secAtt?{title:cup.title+' · '+stName,stage:stName,crowd:secAtt.crowd,heat:secAtt.heat}:null)):[goals(1.36+delta),goals(1.36-delta)]
     let win=x===y?(Math.random()<(0.5+delta*0.08)?a:b):x>y?a:b
     let pen=x===y?titleOf(win):''
     if(isClubMatch&&secSide&&s.second.cupLast&&pen){s.second.cupLast.pen=pen;const lm=s.second.cupLast.events[s.second.cupLast.events.length-1]?.m||90;s.second.cupLast.events.push({m:lm,type:'ft',i:win===a?0:1,text:'Серия пенальти! Побеждает '+pen+'!',score:[x,y],key:true})}
@@ -1379,9 +1565,9 @@ if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();if(s
 const secondMatch=s.second?otherPair():null;prepareSecond();const gateInfo=fixture()?interest(fixture()[0],fixture()[1]):null;applyLoad();let l=league(s.id),w=s.week,pair=fixture(),home=pair?.[0]===s.id
 for(let j=0;j<L.length;j++){if(!activeLeague(j))continue;
 let end=Math.floor((w+1)*s.draw[j].length/rounds(s.id))
-for(let i=Math.floor(w*s.draw[j].length/rounds(s.id));i<end;i++)for(let p of s.draw[j][i])p.push(...match(...p))
+for(let i=Math.floor(w*s.draw[j].length/rounds(s.id));i<end;i++)for(let p of s.draw[j][i])p.push(...(p===pair?yield* timedMatch(p[0],p[1],false,gateInfo):match(...p)))
 }
-s.week++;settleSecond(secondMatch);progressRound();s.plan=null;runJobs()
+s.week++;settleSecond(secondMatch);progressRound();s.plan=null;runJobs();aiDepartments()
 tickDistrict()
 if(typeof tickFinancesV25==='function')tickFinancesV25()
 if(typeof tickTransferMarketV25==='function')tickTransferMarketV25()
@@ -1435,7 +1621,7 @@ ownerDesk()+weekDesk()+dashboard()+grid(box('Повестка владельца
 function act(k,i){
 let v=0,t=''
 if(k===0)return pickSponsor(i)
-if(k===1){if(s.id===19){toast('Александр Геннадьевич Жданов — незаменимый менеджер ФК «Темза»');return}s.coach=i;v=1;if(s.coachInfo){s.coachInfo.name=coaches[i][0];s.coachInfo.trust=75;s.coachInfo.seasons=1};t='Назначение • '+coaches[i][0]}
+if(k===1){if(s.id===19){toast('Александр Геннадьевич Жданов — незаменимый менеджер ФК «Темза»');return}s.coach=i;v=1;if(s.coachInfo)delete s.coachInfo.skills;if(s.coachInfo){s.coachInfo.name=coaches[i][0];s.coachInfo.trust=75;s.coachInfo.seasons=1};t='Назначение • '+coaches[i][0]}
 if(k===2){s.ticket=i;t='Новая цена билета • '+i+' €'}
 if(k===3){s.seat+=5;v=3;t='Стадион расширен на 5 000 мест'}
 if(k===4){v=4+s.academy*2;s.academy++;t='Академия • уровень '+s.academy}
@@ -1729,8 +1915,8 @@ function parentTopLeague(l){
 }
 function leaguePrestige(l){
   const top=parentTopLeague(l),tier=tierOfLeague(l)
-  const topScore=top===1?38:top===2?36:top===3||top===4?35:top===5?32:top===6?28:top===0||top===7?27:top===8||top===9||top===10||top===11?25:top===14||top===15||top===18?23:22
-  return Math.round(tier===1?topScore:tier===2?topScore*0.52:topScore*0.28)
+  const topScore=top===1?42:top===2?40:top===3||top===4?39:top===5?36:top===6?32:top===0||top===7?31:top===8||top===9||top===10||top===11?28:top===14||top===15||top===18?26:24
+  return Math.round(tier===1?topScore:tier===2?topScore*0.55:topScore*0.22)
 }
 function clubEuroStatus(clubId){
   if(!s?.cups)return null
@@ -1746,14 +1932,14 @@ function clubReputationBreakdown(clubId=s?.id){
   const l=league(clubId),tier=tierOfLeague(l)
   const lgScore=leaguePrestige(l)
   const pw=power(c)
-  const sqScore=Math.round(clip((pw-52)*0.95,0,36))
+  const sqScore=Math.round(clip((pw-54)*0.72,0,32))
   // Form & League rank
   const tbl=table(l)
   const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
   const rankBonus=tbl.length>1?Math.round((1-(pos-1)/(tbl.length-1))*6)-2:0
   const recent=(c.form||[]).slice(-5)
   const formPts=recent.reduce((a,r)=>a+(r==='В'||r===1?1:r==='Н'||r===0?0:-0.7),0)
-  const formScore=Math.round(clip(rankBonus+formPts*0.8,-4,10))
+  const formScore=Math.round(clip(rankBonus*0.5+formPts*0.4,-2,6))
   // Euro & Trophies
   const ec=clubEuroStatus(clubId)
   const ecBonus=ec==='ucl'?6:ec==='uel'?3:ec==='uecl'?1.5:0
@@ -1799,7 +1985,7 @@ function sponsorMerchIncome(clubId=s?.id){
   if(!c)return 0.1
   const rep=clubReputation(clubId)
   const commLvl=v25FacilityLevel('comm',clubId)
-  const commMult=1+(commLvl-1)*0.15
+  const commMult=1+(commLvl-1)*0.15+(clubId===s.id?(jobScore(s,"comm")-70)*.002:0)
   const ec=clubEuroStatus(clubId)
   const euroMult=ec==='ucl'?1.35:ec==='uel'?1.18:ec==='uecl'?1.10:1.0
   const stars=c.players.filter(p=>p.r>=85).length
@@ -1833,6 +2019,7 @@ function scoutingReach(clubId=s?.id){
 }
 function transferBlockReason(c,p,buy=true){
   if(!c||!p)return 'Игрок недоступен'
+  if(p.loan)return 'Действует аренда'
   if(c.players.length<=16)return 'В клубе мин. 16 игроков'
   const need=({в:1,з:3,п:2,н:1}[p.p]||1)
   if(c.players.filter(x=>x.p===p.p).length<=need)return 'Нужен резерв на позицию'
@@ -2211,7 +2398,7 @@ function tickTransferMarketV25(){
     let buyer=pick(s.clubs.filter(c=>c.i!==s.id&&!(s.holding?.ownedClubs?.includes(c.i))))
     let seller=pick(s.clubs.filter(c=>c.i!==s.id&&c.i!==buyer.i&&c.players.length>17))
     if(!buyer||!seller)continue
-    let pl=pick(seller.players.filter(p=>p.r>=rates[buyer.i]-6&&p.r<=rates[buyer.i]+5))
+    let pl=pick(seller.players.filter(p=>!p.loan&&p.uid!==1926&&p.r>=rates[buyer.i]-6&&p.r<=rates[buyer.i]+5))
     if(!pl)continue
     let fee=Math.round(price(pl)*(0.9+Math.random()*0.25)*10)/10
     seller.players.splice(seller.players.indexOf(pl),1)
@@ -2224,6 +2411,7 @@ function tickTransferMarketV25(){
   s.incomingOffers=s.incomingOffers.filter(o=>o.expires>s.week&&mine().players.some(p=>p.uid===o.uid))
   if(s.incomingOffers.length<3&&mine().players.length>16&&Math.random()<0.48){
     let cand=pick(mine().players.filter(p=>p.uid!==1926&&!p.loan))
+    if(!cand)return
     let bidder=pick(s.clubs.filter(c=>c.i!==s.id&&rates[c.i]>=cand.r-8))
     if(cand&&bidder){
       let isLoan=cand.age<=22&&Math.random()<0.4
@@ -2249,7 +2437,7 @@ function respondOffer(id,action){
   const o=s.incomingOffers[idx]
   const pl=mine().players.find(p=>p.uid===o.uid)
   const buyer=team(o.from)
-  if(!pl||!buyer){s.incomingOffers.splice(idx,1);render();return}
+  if(!pl||!buyer||pl.loan||!canSell(mine(),pl)){s.incomingOffers.splice(idx,1);render();return}
   if(action==='reject'){
     adjustClubRelation(s.id,o.from,-4)
     s.incomingOffers.splice(idx,1)
@@ -2259,7 +2447,7 @@ function respondOffer(id,action){
   if(action==='counter'){
     const bump=Math.round(o.fee*1.18*10)/10
     o.patience--
-    if(o.patience<0||Math.random()<0.35){
+    if(o.patience<0||Math.random()<clip(.35-(jobScore(s,"sd",1)-70)*.005,.2,.5)){
       adjustClubRelation(s.id,o.from,-6)
       s.incomingOffers.splice(idx,1)
       toast(o.fromName+' вышел из переговоров')
@@ -2271,7 +2459,9 @@ function respondOffer(id,action){
   }
   if(action==='accept'){
     if(o.type==='loan'){
-      pl.loan={from:s.id,to:o.from,until:s.year+1,buyout:o.buyout}
+      mine().players.splice(mine().players.indexOf(pl),1)
+      buyer.players.push(pl)
+      pl.loan={from:s.id,to:o.from,until:s.year+1,buyout:o.buyout,fee:o.fee,fromName:mine().name,toName:buyer.name}
       money(o.fee,'Аренда игрока • '+pl.n+' → '+buyer.name)
       s.transferFeed.unshift({w:s.week+1,text:'📋 Аренда: '+pl.n+' → '+buyer.name+' ('+fmt(o.fee)+', выкуп '+fmt(o.buyout)+')'})
     }else{
@@ -2288,7 +2478,7 @@ function respondOffer(id,action){
 }
 function openAdvancedTransfer(clubId,uid){
   const seller=team(clubId),pl=seller?.players.find(p=>p.uid===uid)
-  if(!seller||!pl)return
+  if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const relMult=rel>=30?0.9:rel<=-30?1.22:1.0
   const base=Math.round(price(pl)*relMult*10)/10
@@ -2307,7 +2497,7 @@ function openAdvancedTransfer(clubId,uid){
 }
 function execAdvDeal(kind,clubId,uid){
   const seller=team(clubId),pl=seller?.players.find(p=>p.uid===uid)
-  if(!seller||!pl)return
+  if(!seller||!pl||pl.loan||seller===mine()||!canSell(seller,pl))return
   const rel=getClubRelation(s.id,clubId)
   const isHolding=s.holding?.ownedClubs?.includes(clubId)
   const base=Math.round(price(pl)*(rel>=30?0.9:rel<=-30?1.22:1.0)*10)/10
@@ -2315,7 +2505,7 @@ function execAdvDeal(kind,clubId,uid){
     const fee=isHolding?0:Math.max(0.2,Math.round(base*0.14*10)/10)
     if(s.cash<fee)return toast('Недостаточно средств')
     seller.players.splice(seller.players.indexOf(pl),1)
-    pl.loan={from:clubId,to:s.id,until:s.year+1,buyout:base}
+    pl.loan={from:clubId,to:s.id,until:s.year+1,buyout:base,fee,fromName:seller.name}
     mine().players.push(pl)
     if(fee>0)money(-fee,'Аренда игрока • '+pl.n)
     adjustClubRelation(s.id,clubId,8)
@@ -2563,14 +2753,16 @@ function loanOutPlayer(uid,targetClubIdx){
   let c=mine(),p=c.players.find(x=>x.uid===uid)
   if(!p)return toast('Игрок не найден')
   if(p.uid===1926)return toast('Игорь Шатов — символ клуба, аренда невозможна')
-  if(p.loan&&p.loan.to!==c.i)return toast('Игрок уже в аренде')
+  if(p.loan)return toast('Игрок уже в аренде')
   let activeCount=c.players.filter(x=>!(x.loan&&x.loan.to!==c.i)).length
   if(activeCount<=16)return toast('В составе должно остаться минимум 16 игроков')
   let pool=teams(league(s.id)).filter(x=>x.i!==s.id)
   let dest=targetClubIdx!=null?team(targetClubIdx):pick(pool)
-  if(!dest)return toast('Нет доступного клуба')
+  if(!dest||dest===c||dest.players.some(x=>x.uid===uid))return toast('Нет доступного клуба')
+  if(!canSell(c,p))return toast('Недостаточно игроков этой позиции')
+  c.players.splice(c.players.indexOf(p),1);dest.players.push(p)
   let fee=Math.max(0.2,Math.round(price(p)*0.12*100)/100)
-  p.loan={from:c.i,to:dest.i,until:s.year+1,fee,toName:dest.name}
+  p.loan={from:c.i,to:dest.i,until:s.year+1,fee,minutes:0,fromName:c.name,toName:dest.name}
   p.onList=''
   p.morale=clip((p.morale??76)+4,35,99)
   money(fee,'Аренда исходящая • '+p.n+' → '+dest.name)
@@ -2580,10 +2772,11 @@ function loanOutPlayer(uid,targetClubIdx){
   render()
 }
 
-function loanInPlayer(clubIdx,uid){
+function loanInPlayer(clubIdx,uid,offered){
   let from=team(clubIdx),p=from?.players.find(x=>x.uid===uid)
   if(!from||!p||from===mine())return
-  let fee=Math.max(0.3,Math.round(price(p)*0.15*100)/100)
+  if(p.loan||p.uid===1926||!canSell(from,p))return toast('Игрок недоступен для аренды')
+  let fee=offered??Math.max(0.3,Math.round(price(p)*0.15*100)/100)
   if(s.cash<fee)return toast('Нужно '+fmt(fee)+' за аренду')
   if(from.players.length<=16)return toast('Клуб не готов отпускать игрока')
   from.players.splice(from.players.indexOf(p),1)
@@ -2596,25 +2789,38 @@ function loanInPlayer(clubIdx,uid){
   render()
 }
 
+function loanRegister(){
+ const deals=s.clubs.flatMap(c=>c.players.filter(p=>p.loan&&(p.loan.from===s.id||p.loan.to===s.id)).map(p=>({c,p})))
+ return '<details><summary>Аренды · '+deals.length+'</summary>'+deals.map(({c,p})=>row(escapeText(p.n)+' · '+escapeText(team(p.loan.from).name)+' → '+escapeText(c.name), (p.loan.minutes||0)+' мин · до лета '+p.loan.until+(p.loan.to===s.id&&p.loan.buyout?btn('Выкупить за '+fmt(p.loan.buyout),'buyLoan('+p.uid+')',s.cash<p.loan.buyout):''))).join('')+'</details>'
+}
+function buyLoan(uid){
+ const p=mine().players.find(x=>x.uid===uid),l=p?.loan
+ if(!l||l.to!==s.id||!(l.buyout>0)||s.cash<l.buyout||!confirm('Выкупить '+p.n+' за '+fmt(l.buyout)+'?'))return
+ p.loan=null;s.spent+=l.buyout;money(-l.buyout,'Выкуп • '+p.n);saveCareer();render()
+}
+function settleLoanLists(){
+ for(const c of s.clubs){
+   for(const p of c.players.slice()){
+     if(!p.loan||p.loan.from!==c.i||p.loan.to===c.i)continue
+     const dest=team(p.loan.to)
+     if(!dest){p.loan=null;continue}
+     c.players.splice(c.players.indexOf(p),1)
+     if(!dest.players.some(x=>x.uid===p.uid))dest.players.push(p)
+   }
+ }
+}
 function returnLoansEndOfSeason(){
-  if(!s)return
-  let c=mine(),returnedOut=0,returnedIn=0
-  for(let i=c.players.length-1;i>=0;i--){
-    let p=c.players[i]
-    if(!p.loan)continue
-    if(p.loan.from===c.i&&p.loan.to!==c.i){
-      // Returned from outgoing loan — gained playing time & grew!
-      if(p.age<=24&&p.r<p.pot)p.r=Math.min(p.pot,p.r+2)
-      p.loan=null;p.morale=clip((p.morale??76)+3,40,99);returnedOut++
-    }else if(p.loan.to===c.i&&p.loan.from!==c.i){
-      let orig=team(p.loan.from)
-      p.loan=null
-      c.players.splice(i,1)
-      if(orig)orig.players.push(p)
-      returnedIn++
-    }
-  }
-  if(returnedOut||returnedIn)note('Аренды завершены • Вернулись в клуб: '+returnedOut+', ушли обратно: '+returnedIn)
+ settleLoanLists()
+ for(const c of s.clubs)for(const p of c.players.slice()){
+   const l=p.loan
+   if(!l||l.until>s.year)continue
+   const orig=team(l.from)
+   if(!orig||orig===c)continue
+   c.players.splice(c.players.indexOf(p),1)
+   if(!orig.players.some(x=>x.uid===p.uid))orig.players.push(p)
+   p.loan=null
+   if([l.from,l.to].includes(s.id))note('Аренда завершена • '+p.n+' → '+orig.name+' · '+(l.minutes||0)+' мин.')
+ }
 }
 
 function managerAutoDelegation(){
@@ -2671,7 +2877,7 @@ function generateBetweenMatchEvent(){
       title:'Запрос по избыточному игроку: '+sp.n,
       text:'В составе сейчас '+c.players.filter(x=>!(x.loan&&x.loan.to!==c.i)).length+' игроков. «'+(rival?rival.name:'Соперник')+'» предлагает забрать '+sp.n+' ('+sp.p.toUpperCase()+', '+sp.age+' л., рейт. '+sp.r+') в аренду или выкупить за '+fmt(offer)+'.',
       choices:[
-        {label:'Отдать в аренду (получит практику)',desc:'Разгрузим состав, игрок вырастет к лету',custom:'loan_player',uid:sp.uid,targetClub:rival?.i,fan:1,morale:2,trust:1,cash:0},
+        {label:'Отдать в аренду (получит практику)',desc:'Разгрузим состав, рост будет зависеть от практики',custom:'loan_player',uid:sp.uid,targetClub:rival?.i,fan:1,morale:2,trust:1,cash:0},
         {label:'Продать за '+fmt(offer),desc:'Пополним кассу и сократим зарплатную ведомость',custom:'sell_player',uid:sp.uid,offerCash:offer,fan:0,morale:0,trust:1,cash:0},
         {label:'Оставить в обойме',desc:'Сохранить глубину состава на сезон',fan:0,morale:-1,trust:0,cash:0}
       ]
@@ -2799,6 +3005,7 @@ async function requestAiEvent(){
 function openNegotiation(type,clubIdx,uid){
   let c=team(clubIdx),p=c?.players.find(x=>x.uid===uid)
   if(!c||!p)return
+  if(p.loan)return toast('У игрока действует аренда')
   if((type==='buy'||type==='sell')&&typeof transferBlockReason==='function'){
     const br=transferBlockReason(c,p,type==='buy')
     if(br)return toast(br)
@@ -2806,6 +3013,7 @@ function openNegotiation(type,clubIdx,uid){
   ensurePlayerV2(p,clubIdx)
   let baseVal=type==='contract'?Math.max(0.05,Math.round(wage(p)*1.15*100)/100):type==='loan'?Math.max(0.3,Math.round(price(p)*0.15*100)/100):price(p)
   let targetVal=type==='sell'?Math.round(baseVal*0.92*100)/100:Math.round(baseVal*1.12*100)/100
+  targetVal=Math.round(targetVal*(1+(type==='sell'?1:-1)*(jobScore(s,'sd')-70)*.002)*100)/100
   negState={
     type,clubIdx,uid,playerName:p.n,clubName:c.name,rating:p.r,age:p.age,
     offer:baseVal,target:targetVal,patience:100,round:1,
@@ -2884,7 +3092,7 @@ async function submitNegotiationOffer(){
   if(decision==='accept'){
     ns.done=true
     let c=team(ns.clubIdx),p=c?.players.find(x=>x.uid===ns.uid)
-    if(p){
+    if(p&&!p.loan){
       if(ns.type==='contract'){
         p.contract=(s.year||2024)+3
         p.morale=clip((p.morale??76)+8,40,99)
@@ -2907,7 +3115,7 @@ async function submitNegotiationOffer(){
           note('Продажа • '+p.n+' продан за '+fmt(ns.offer))
         }
       }else if(ns.type==='loan'){
-        loanInPlayer(ns.clubIdx,ns.uid)
+        loanInPlayer(ns.clubIdx,ns.uid,ns.offer)
       }
     }
   }else if(decision==='reject'||ns.patience<=0){
@@ -3110,7 +3318,7 @@ function makeYouth(minR=59,minPot=78){
   let eff=typeof districtEffects==='function'?districtEffects():{acad:0}
   let pos=pick(['в','з','з','п','п','н','н'])
   let r=clip(minR+Math.floor(Math.random()*8)+Math.floor(eff.acad/5),56,76)
-  let pot=clip(Math.max(r+8,minPot+Math.floor(Math.random()*12)+Math.floor(eff.acad/2)),r+4,95)
+  let pot=clip(Math.max(r+8,minPot+Math.floor(Math.random()*12)+Math.floor(eff.acad/2)+Math.round((jobScore(s,"acad",1)-70)/8)),r+4,95)
   let uid=90000+Math.floor(Math.random()*89999)
   let cy=(typeof s!=='undefined'&&s&&s.year)?s.year:2024
   return {n:pick(YOUTH_NAMES),p:pos,age:16+Math.floor(Math.random()*3),r,pot,fit:100,morale:84,academy:true,uid,m:0,g:0,goals:0,inj:0,contract:cy+4,loan:null,onList:'',focus:'all',byLeague:{},st:ST_EMPTY()}
@@ -3153,6 +3361,7 @@ function ensureV2(){
     ensureClubSt(c)
     for(let p of c.players)ensurePlayerV2(p,c.i)
   }
+  settleLoanLists()
   ensureRoles()
   if(typeof ensureSecondProfile==='function'&&s.second)ensureSecondProfile(s.second)
   if((!Array.isArray(s.cups)||!s.cups.length)&&typeof initCups==='function')initCups()
@@ -3249,16 +3458,14 @@ function playerModal(clubIdx,uid){
   let traitsHtml=bio.traits.map(t=>'<span class="badge-acad" style="margin:2px 4px 2px 0">'+escapeText(t)+'</span>').join('')
   let careerHtml=bio.career.map(x=>'<div class="mini">• <b>'+escapeText(x.years)+'</b> — '+escapeText(x.club)+'</div>').join('')
 
-  let focusHtml=isMine?row('Фокус тренировок','<select onchange="setPlayerFocus('+p.uid+',this.value)">'+
-    Object.entries(FOCUS_LABELS).map(([k,v])=>'<option value="'+k+'" '+(p.focus===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'):''
-
+  let focusHtml=isMine?row('Фокус тренировок · план тренера',FOCUS_LABELS[p.focus]||FOCUS_LABELS.all):''
   const sellBlock=isMine&&p.uid!==1926?(typeof transferBlockReason==='function'?transferBlockReason(c,p,false):(!canSell(c,p)?'Нельзя продать':'')):''
   const buyBlock=!isMine?(typeof transferBlockReason==='function'?transferBlockReason(c,p,true):''):''
   let actionsHtml=isMine
     ?'<div class="row wrap" style="margin-top:10px;gap:6px">'+
       '<button class="primary mini-btn" onclick="D.close();openNpc(\'player\',\'p:'+clubIdx+':'+p.uid+'\')">Поговорить (ИИ)</button>'+
       '<button class="mini-btn" onclick="openNegotiation(\'contract\','+clubIdx+','+p.uid+')">Продлить контракт</button>'+
-      (p.uid!==1926&&!(p.loan&&p.loan.to!==c.i)?'<button class="mini-btn" onclick="D.close();loanOutPlayer('+p.uid+')">Отдать в аренду</button>':'')+
+      (p.uid!==1926&&!p.loan?'<button class="mini-btn" onclick="D.close();loanOutPlayer('+p.uid+')">Отдать в аренду</button>':'')+
       (p.uid!==1926?'<button class="mini-btn" onclick="togglePlayerList('+p.uid+',\'sale\')">'+(p.onList==='sale'?'Снять с трансфера':'На трансфер')+'</button>':'')+
       (p.uid!==1926?(sellBlock
         ?'<button class="mini-btn" disabled title="'+escapeText(sellBlock)+'" onclick="toast('+JSON.stringify(sellBlock)+')">Продать • '+escapeText(sellBlock)+'</button>'
@@ -3432,7 +3639,7 @@ function buildClubContext(){
   let byPos={в:0,з:0,п:0,н:0}
   for(let p of activePlayers)byPos[p.p]=(byPos[p.p]||0)+1
   let surplus=typeof getSurplusPlayers==='function'?getSurplusPlayers(c):[]
-  let loanedOut=c.players.filter(p=>p.loan&&p.loan.to!==c.i).map(p=>p.n+' → '+(p.loan.toName||'клуб'))
+  let loanedOut=s.clubs.flatMap(x=>x.players.filter(p=>p.loan?.from===c.i).map(p=>p.n+' → '+x.name))
   let loanedIn=c.players.filter(p=>p.loan&&p.loan.to===c.i&&p.loan.from!==c.i).map(p=>p.n+' ← '+(p.loan.fromName||'клуб'))
   let eff=typeof districtEffects==='function'?districtEffects():{synergies:[]}
   let builtNames=(s.district||[]).filter(t=>t.type&&t.buildLeft===0).map(t=>(BUILDINGS[t.type]?.name||t.type)+' ур.'+t.lvl)
@@ -3709,7 +3916,7 @@ function dashboard(){
 
   let inboxHtml=box('События и инбокс владельца'+(openEvs.length?' <span class="badge-acad">'+openEvs.length+' нов.</span>':''),
     '<div class="row wrap" style="margin-bottom:8px;gap:6px">'+
-      '<button class="primary mini-btn" onclick="requestAiEvent()" '+(aiEventBusy?'disabled':'')+'>'+(aiEventBusy?'ИИ готовит событие…':'✦ Событие от ИИ'+aiBadge)+'</button>'+
+      trainingLink()+btn('Рынок труда','jobMarket()')+loanRegister()+'<button class="primary mini-btn" onclick="requestAiEvent()" '+(aiEventBusy?'disabled':'')+'>'+(aiEventBusy?'ИИ готовит событие…':'✦ Событие от ИИ'+aiBadge)+'</button>'+
       '<button class="mini-btn" onclick="openPressConference()">🎙 Пресс-конференция</button>'+
       '<button class="mini-btn" onclick="openClubActivity()">🏟 Собрание / Город</button>'+
       '<button class="mini-btn" onclick="openYouthTrialDay()">⭐ День просмотра</button>'+
@@ -3981,6 +4188,12 @@ function startLiveClock(){
   let ms=Math.max(100,Math.round(920/liveSpeed))
   liveTimer=setInterval(()=>{
     if(!D.open||!s.last){stopLive();return}
+    if(onPitch){
+      if(isSimPaused())return
+      stepPitch();updateLiveView()
+      if(!onPitch||s.last.events.at(-1)?.type==='ht'){stopLive();updateLiveView()}
+      return
+    }
     if(liveCursor>=s.last.events.length){stopLive();updateLiveView();return}
     liveCursor++
     updateLiveView()
@@ -3995,12 +4208,12 @@ function toggleLivePlay(){
   if(livePlaying){stopLive();updateLiveView()}
   else{
     cancelAnimationFrame(anim);let panel=$('#panel3d');if(panel)panel.style.display='none'
-    if(liveCursor>=s.last.events.length){liveCursor=1;liveActions=false}
+    if(!onPitch&&liveCursor>=s.last.events.length){liveCursor=1;liveActions=false}
     startLiveClock()
   }
 }
 function setLiveSpeed(sp){liveSpeed=sp;if(livePlaying)startLiveClock();else updateLiveView()}
-function finishLiveNow(){stopLive();liveCursor=s.last.events.length;updateLiveView()}
+function finishLiveNow(){stopLive();if(onPitch)stepPitch(true);liveCursor=s.last.events.length;updateLiveView()}
 function setLiveFilter(f){liveFilter=f;updateLiveView()}
 function setLiveTab(t){liveTab=t;updateLiveView()}
 function setReplayCam(c){cam=c;if(s.last)play(clipIndex,true)}
@@ -4010,7 +4223,7 @@ function toggle3dPause(){replayPaused=!replayPaused;let b=$('#btn3dPause');if(b)
 function vipAction(kind){
   if(!s.last)return
   if(s.last.vipUsed)return toast('В этом матче указание из ложи владельца уже дано')
-  if(!['support','youth','attack','bonus'].includes(kind)||!liveActions||liveCursor>=s.last.events.length||![s.last.a,s.last.b].includes(s.id))return
+  if(!['support','youth','attack','bonus'].includes(kind)||!liveActions||(!onPitch&&liveCursor>=s.last.events.length)||![s.last.a,s.last.b].includes(s.id))return
   let msg='',dFan=0,dTrust=0,dMorale=0
   if(kind==='support'){msg='Владелец поддержал команду из ложи — игроки получили заряд уверенности (+3 морали).';dMorale=3;dTrust=2}
   if(kind==='attack'){msg='Владелец потребовал яркий атакующий футбол в стиле Галицкого! Болельщики в восторге (+3 доверия фанатов).';dFan=3;dMorale=2;if(s.phil)s.phil.attack=clip(s.phil.attack+2,0,100)}
@@ -4020,13 +4233,14 @@ function vipAction(kind){
     msg='Владелец пообещал премию 0,50 млн € за самоотдачу! (+5 морали составу).'
     dMorale=5;dTrust=3
   }
+  if(onPitch)s.last.order=kind
   s.last.vipUsed=true
   if(kind==='youth'){msg='Владелец дал установку активнее доверять воспитанникам академии (+2 к курсу на молодёжь, +2 фанатам).';dFan=2;if(s.phil)s.phil.youth=clip(s.phil.youth+2,0,100)}
   s.fan=clip(s.fan+dFan,10,100)
   if(s.coachInfo)s.coachInfo.trust=clip(s.coachInfo.trust+dTrust,10,100)
   for(let p of mine().players)p.morale=clip((p.morale??76)+dMorale,35,99)
   let curEv=s.last.events[Math.max(0,liveCursor-1)]
-  let minNow=curEv?curEv.m:45
+  let minNow=s.last.minute??curEv?.m??45
   let scNow=curEv?curEv.score:[0,0]
   s.last.events.splice(liveCursor,0,{m:minNow,type:'vip',i:s.last.a===s.id?0:1,text:'🏛 Ложа владельца: '+msg,score:scNow,key:true})
   liveCursor++
@@ -4115,8 +4329,8 @@ function updateLiveView(){
   let r=s.last;if(!r)return
   let shown=r.events.slice(0,liveCursor)
   let lastEv=shown[shown.length-1]||r.events[0]||{m:0,score:[0,0],type:'ko'}
-  let finished=liveCursor>=r.events.length
-  let curMin=lastEv.m||0
+  let finished=!onPitch&&liveCursor>=r.events.length
+  let curMin=r.minute??lastEv.m??0
   const keyClips=shown.map((e,i)=>e.has3d?{e,i}:null).filter(Boolean)
   const available=finished?r.shots:(r.shots||[]).slice(0,keyClips.length)
   const latest=$('#lastClip'),strip=$('#panel3d .clips')
@@ -4622,6 +4836,7 @@ async function toggleAutoAdvance(force){
 function runAutoAdvanceRound(){
  const o=s&&s.second
  if(!o||!o.autoAdvance||s.done||roundFlow)return false
+ if(session24&&(airLeft()||airBusy||!getReadinessSummary().allReady))return false
  if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция на паузе ('+(s.simControl?.pausedBy||'Пауза')+')');return false}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  if(h2h&&!isH2HConfirmed(h2h)){
@@ -4633,6 +4848,13 @@ function runAutoAdvanceRound(){
  if(typeof stopLive==='function')stopLive()
  if(o.id===s.id&&o.ready&&o.move)s.plan={...o.move,source:'Совладелец',reason:'Совместное управление'}
  else if(!s.plan)s.plan=opponent()?localPlan(mine(),opponent()):(typeof staff==='function'?staff():null)
+ if(session24){
+   airAuto=true
+   liveFromRoundFlow=false
+   roundFlow=playRound()
+   continueFixtures()
+   return true
+ }
  const prevAutoLive=s.autoLive
  s.autoLive=false
  liveFromRoundFlow=false
@@ -4725,7 +4947,7 @@ function buildGuestMeta(){
  const rs=typeof getReadinessSummary==='function'?getReadinessSummary():{ready:o.ready?1:0,total:2}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  return {
-   week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
+   air:air?.info||null,week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
    hostClubId:s.id,
   mpSettings:typeof ensureMpSettings==='function'?ensureMpSettings():{},hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
    simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
@@ -4844,7 +5066,7 @@ async function roomRequest(op,board,snapshot,meta,extra){
 }
 
 async function closeRoom(){
- clearInterval(poll24);session24=null
+ airStop();airAuto=false;clearInterval(poll24);session24=null
  try{await roomRequest('close')}catch{toast('Для остановки сервера закройте игру.')}
  if(hasCareer&&!hub.hidden)render()
 }
@@ -4863,7 +5085,7 @@ async function openRoom(show=true){
      poll24=setInterval(async()=>{
        if(r!==session24||s!==current||roundFlow||s.done)return
        const allGuests=getAllHumanOwners()
-       if(allGuests.length&&allGuests.every(g=>g.ready))return
+       if(allGuests.length&&allGuests.every(g=>g.ready)&&!s.simControl?.paused)return
        try{
          const data=await roomRequest('poll')
          if(!data||data.turn!==r.turn||s!==current||session24!==r)return
@@ -4872,6 +5094,8 @@ async function openRoom(show=true){
            s.simControl.pausedBy=data.meta.pausedBy||''
          }
          let applied=0
+         airBusy=true
+         try{
          if(data.commits&&typeof data.commits==='object'){
            for(const [sidStr,cm] of Object.entries(data.commits)){
              const sid=Number(sidStr)
@@ -4894,6 +5118,8 @@ async function openRoom(show=true){
            else acceptMove(data.choice)
            applied++
          }
+         }finally{airBusy=false}
+         if(applied&&s.second?.autoAdvance&&getReadinessSummary().allReady&&runAutoAdvanceRound())return
          if(applied>0){
            const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():{}
            if(cfg.notifyTurnReady)toast('Получен ход гостя ('+getReadinessSummary().readyCount+'/'+getReadinessSummary().total+')')
@@ -5024,6 +5250,7 @@ function ensureGuestOverlay(){
 }
 
 function showGuestLogin(errMsg=''){
+ airStop()
  const el=ensureGuestOverlay()
  el.hidden=false
  const pre=guestState.code||(typeof location!=='undefined'?location.hash.slice(1):'')||(typeof sessionStorage!=='undefined'?sessionStorage.getItem('tribuna_guest_code')||'':'')
@@ -5036,6 +5263,7 @@ function showGuestLogin(errMsg=''){
 }
 
 function startGuestSolo(){
+ airStop()
  stopGuestPoll()
  IS_GUEST=false
  key='tribunaSoloGuest1'
@@ -5123,7 +5351,8 @@ function hydrateGuestState(data,isUpdate=false){
    toast('Загружен тур '+(s.week+1))
  }
  guestState.lastMatchKey=mKey
- if(guestState.ready)startGuestPoll()
+ airSync(data);showLiveFeed(data.meta?.feed)
+ if(guestState.ready||guestState.code)startGuestPoll()
  else stopGuestPoll()
 }
 
@@ -5176,7 +5405,7 @@ async function guestSubmitTurn(){
    try{const d=await res.json();if(d&&d.meta)guestState.meta=d.meta}catch{}
    guestState.ready=true
    render()
-   toast(guestState.meta?.autoAdvance?'Тур запущен! Ждём расчёт матча…':'Ход отправлен! Ждём ведущего…')
+   toast(airLeft()?'Ход принят. До конца эфира '+airClock(airLeft()):'Ход отправлен! Ждём ведущего…')
    startGuestPoll()
  }catch{
    toast('Нет связи с ведущим. Попробуйте ещё раз.')
@@ -5207,7 +5436,8 @@ function startGuestPoll(){
      const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true})})
      if(!res.ok)return
      const data=await res.json()
-     if(data.meta)guestState.meta=data.meta
+     if(!guestState.code)return
+     if(data.meta&&data.turn===guestState.turn){guestState.meta=data.meta;airSync(data);showLiveFeed(data.meta.feed)}
      if(data.turn&&data.turn!==guestState.turn){
        stopGuestPoll()
        await guestRefresh()
@@ -5217,6 +5447,8 @@ function startGuestPoll(){
 }
 
 function guestLogout(){
+ showLiveFeed(null)
+ airStop()
  stopGuestPoll()
  guestState.code=''
  try{sessionStorage.removeItem('tribuna_guest_code')}catch{}
@@ -5811,13 +6043,13 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   const crowd=own?interest(a,b,stage):null
   if(own){
     yield {
-      kind:'preview',
+      kind:'preview',a,b,stage,
       html:matchBrief(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
       note:c.title+' · '+label
     }
   }else if(secondCup(a,b)){
     yield {
-      kind:'preview',
+      kind:'preview',a,b,stage,
       html:secondPreview(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
       note:'Второй клуб · '+c.title
     }
@@ -5826,7 +6058,7 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stage):null
   let x,y
   if(own||secSide){
-    ;[x,y]=match(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
+    ;[x,y]=yield* timedMatch(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
   }else{
     const pa=power(team(a)),pb=power(team(b))
     const delta=(pa-pb)*0.068+(stage==='Финал'?0:0.14)
@@ -6176,8 +6408,8 @@ function ceremony(year){
 }
 
 const duties={
- 'staff:manager':['Схема, стартовый состав и ротация','Читай игру как прагматик. Объясни один риск и конкретный ход. Не совершай сделок.','Как сыграем против ближайшего соперника?'],
- coach:['Тренировки, развитие, мораль команды','Говори как наставник из раздевалки. Отмечай конкретную работу игрока. Не распоряжайся трансферами.','Кому нужен отдельный план развития?'],
+ 'staff:manager':['Недельный план занятий, схема, состав и ротация','Читай игру как прагматик. Объясни один риск и конкретный ход. Не совершай сделок.','Как сыграем против ближайшего соперника?'],
+ coach:['Проведение занятий, развитие игроков и мораль','Говори как наставник из раздевалки. Отмечай конкретную работу игрока. Не распоряжайся трансферами.','Кому нужен отдельный план развития?'],
  'staff:sd':['Контракты, аренды, продажи и покупки','Веди переговоры с позиции клуба. Взвешивай цену, лимит и игровой спрос. Не обещай завершённую сделку.','Какие контракты требуют внимания?'],
  'staff:scout':['Поиск кандидатов и отчёты о потенциале','Говори как наблюдатель. Отличай увиденные качества от ещё скрытого потенциала. Не веди переговоров.','Кого стоит изучить и почему?'],
  'staff:doc':['Травмы, усталость и восстановление','Веди короткий медицинский разбор по списку, без выдуманных диагнозов и сроков.','Кому нужен отдых перед игрой?'],
@@ -6191,9 +6423,9 @@ const duties={
 }
 function duty(p){return duties[p.id]||duties[p.type]}
 function departmentList(){
- return box('Персонал • 7 должностей',Object.keys(duties).slice(0,7).map(id=>{
+ return box('Персонал • 7 должностей',btn('Рынок труда','jobMarket()')+Object.keys(duties).slice(0,7).map(id=>{
    const p=getNpcProfile(id)
-   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'</small>',btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
+   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'<br>'+staffLine(id)+'</small>',btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
  }).join(''))
 }
 function specialistFacts(p,ctx){
@@ -6209,7 +6441,7 @@ function specialistFacts(p,ctx){
  if(p.id==='staff:doc')return {...data,health:squad.map(x=>[x.n,x.inj,Math.round(fresh(x))]),columns:'имя, травма в турах, свежесть'}
  if(p.id==='staff:acad')return {...data,youth:s.youth.map(x=>[x.n,x.age,x.r,potentialText(x)])}
  if(p.id==='staff:scout')return {...data,reports:s.clubs.flatMap(c=>c.players.filter(x=>x.watch||x.studied).map(x=>[x.n,c.name,x.r,potentialText(x),x.watch||0])).slice(0,20),candidates:scoutPool().slice(0,3).map(x=>[x.n,x.r,x.age])}
- if(p.id==='staff:manager'||p.id==='coach')return {...data,squad_summary:ctx.squad_summary,players:squad.map(x=>[x.n,x.p,x.r,x.inj,Math.round(fresh(x)),x.morale]),plan:(s.plan||staff())?.formation,practice:loads[s.load||0]}
+ if(p.id==='staff:manager'||p.id==='coach')return {...data,squad_summary:ctx.squad_summary,players:squad.map(x=>[x.n,x.p,x.r,x.inj,Math.round(fresh(x)),x.morale]),plan:(s.plan||staff())?.formation,practice:(trainingPlan(mine(),s)[dayIndex(s)]||'Подготовка завершена')}
  if(p.id==='city')return {...data,district:ctx.staff_and_district,seats:s.seat*1000}
  return {...publicFacts,support:s.fan}
 }
@@ -6226,6 +6458,7 @@ function offlineRole(prof,msg){
    if(p.inj)return out('Восстанавливаюсь. До возвращения ещё '+p.inj+' т.')
    return out('В чемпионате у меня '+pst(p).mins+' мин. '+(pst(p).mins<45*Math.max(1,s.week)?'Хочу чаще выходить на поле.':'Хочу сохранить место в составе.')+' Мой контракт до '+p.contract+' года.')
  }
+ if(id==='staff:manager'&&/тренир|нагруз|занят/i.test(msg))return out('Мой план на неделю — '+(dayIndex(s)?s.weekWork.plan:trainingPlan(mine(),s)).join(', ')+'. Врач следит за нагрузкой, отчёты в почте.')
  if(id==='staff:manager'){const plan=s.plan||staff();return out(plan?'Я бы выбрал '+plan.formation+' • '+styles[plan.style]+'. '+plan.reason:'Пока нет соперника. Вернёмся к схеме после жеребьёвки.')}
  if(id==='staff:doc'){
    const names=squad.filter(x=>x.inj||fresh(x)<80).map(x=>x.n+(x.inj?' — травма, туров '+x.inj:' — свежесть '+Math.round(fresh(x))+'%'))
@@ -6235,7 +6468,7 @@ function offlineRole(prof,msg){
  if(id==='staff:acad'){const y=best({players:s.youth})[0];return out(y?'Сейчас ближе всех к основе '+y.n+' — рейтинг '+y.r+'. Перед переводом обсудим игровое время.':'Жду нового набора в академию.')}
  if(id==='staff:comm'){const match=leagueRun().find(x=>x.home);return out(match?'При цене '+s.ticket+' € ожидаю '+interest(s.id,match.opp.i,'',match.week).crowd+' зрителей на игре с «'+match.opp.name+'».':'В пяти ближайших турах домашних матчей нет.')}
  if(id==='coach'&&/мотивиру|подними мораль/.test(msg))return {...out('Соберу команду перед тренировкой. Важно, чтобы парни почувствовали поддержку.'),action:'boost_morale'}
- if(id==='coach'){const young=best(mine()).filter(x=>x.age<=22).slice(0,3);return out('На тренировках работаем в режиме «'+loads[s.load||0]+'». '+(young.length?'Хочу уделить время молодым. В первую очередь — '+young.map(x=>x.n).join(', ')+'.':'Сосредоточимся на восстановлении основы.'))}
+ if(id==='coach'){const young=best(mine()).filter(x=>x.age<=22).slice(0,3);return out('На тренировках работаем в режиме «'+(trainingPlan(mine(),s)[dayIndex(s)]||'Подготовка завершена')+'». '+(young.length?'Хочу уделить время молодым. В первую очередь — '+young.map(x=>x.n).join(', ')+'.':'Сосредоточимся на восстановлении основы.'))}
  if(prof.type==='rival')return out('Я представляю «'+p.name+'». Готов обсуждать предметное предложение, если оно усилит мой клуб.')
  if(id==='fans')return out('Билет стоит '+s.ticket+' €. '+(s.ticket>=40?'Для семей это дорого. Просим снизить цену.':'Нам нужен смелый футбол и свои ребята на поле!'))
  if(id==='press')return out('Вы поставили цель попасть в топ-'+s.goal+'. Что будете менять, если команда отстанет от графика?')
@@ -6251,6 +6484,62 @@ function roleActions(prof){
  if(prof.id==='staff:sd')return ['none','delegate_transfers_manager','delegate_transfers_owner','list_surplus_loan','list_surplus_sale']
  return prof.id==='coach'?['none','boost_morale']:['none']
 }
+
+function staffCandidates(){
+ const first=['Роман','Марат','Никита','Виктор','Матвей','Давид','Михаил','Лев','Денис','Илья','Степан','Борис']
+ const last=['Анохин','Шилов','Зубков','Рыбин','Золотарёв','Соколов','Северин','Булатов','Леонов','Зимин','Карпов','Белов','Шишкин','Архипов','Данилов','Щербаков','Лапин','Ушаков','Фомин','Лавров','Панов']
+ return Object.keys(jobSkills).flatMap((id,j)=>[0,1,2].map(i=>{
+   const n=j*3+i,h=_hashU(s.year*113+n*511)
+   const skills=[57+h%14+i*10,60+(h>>>8)%27]
+   const grade=i===2?2:1
+   const wage=id==='coach'?coaches[grade][2]:Math.round((skills[0]+skills[1]-100)/6)/100
+   return {id,n,grade,name:first[h%first.length]+' '+last[(n+s.year)%last.length],skills,wage,fee:Math.round(wage*800)/100}
+ }))
+}
+function vacancyLocked(id){return s.id===19&&['coach','manager'].includes(id)}
+function jobMarket(filter='manager'){
+ const choices=Object.keys(jobSkills)
+ const role=id=>id==='coach'?'Главный тренер':s.staff.find(x=>x.id===id).role
+ const current=filter==='coach'?s.coachInfo:s.staff.find(x=>x.id===filter)
+ const list=staffCandidates().filter(p=>p.id===filter&&p.name!==current.name&&!s.hiredStaff?.[s.year+'-'+p.n])
+ modal('Рынок труда • '+s.year,'<select aria-label="Должность" onchange="jobMarket(this.value)">'+choices.map(id=>'<option value="'+id+'" '+(filter===id?'selected':'')+'>'+role(id)+'</option>').join('')+'</select>'+
+   '<p>В штате • '+escapeText(current.name)+'<br>'+staffLine(filter)+' · '+fmt(filter==='coach'?coaches[s.coach][2]:current.wage)+'/тур</p>'+
+   (vacancyLocked(filter)?'<p>Жданов совмещает обе должности в «Темзе». Замена недоступна.</p>':'')+
+   (list.map(p=>box(escapeText(p.name),jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
+}
+function hireCandidate(n,year){
+ const p=staffCandidates()[n]
+ if(!p||year!==s.year||vacancyLocked(p.id)||s.hiredStaff?.[year+'-'+n]||s.cash<p.fee||roundFlow)return
+ const coach=p.id==='coach',old=coach?s.coachInfo:s.staff.find(x=>x.id===p.id)
+ if(!old||old.name===p.name||!confirm('Назначить '+p.name+' вместо '+old.name+'? Сейчас '+fmt(p.fee)+', далее '+fmt(p.wage)+' за тур.'))return
+ s.hiredStaff??={};s.hiredStaff[year+'-'+n]=true
+ if(coach){s.coach=p.grade;s.coachInfo={name:p.name,trust:70,mood:75,seasons:1,skills:p.skills}}
+ else Object.assign(old,{name:p.name,lvl:1,wage:p.wage,mood:75,loyalty:75,skills:p.skills})
+ const key=coach?'coach':'staff:'+p.id
+ if(s.jobs?.[key])s.jobs[key].name=p.name
+ if(s.npcChat)delete s.npcChat[key]
+ money(-p.fee,'Назначение • '+p.name)
+ saveCareer();D.close();render();toast('Назначен '+p.name)
+}
+function aiDepartments(){
+ s.jobs??={}
+ for(const st of s.staff){
+   const key='staff:'+st.id
+   if(s.jobs[key]?.left)continue
+   if(st.id==='scout'||st.id==='acad'){
+     if(s.week%4!==1)continue
+     const pool=st.id==='acad'?s.youth:s.clubs.filter(c=>c.i!==s.id).flatMap(c=>c.players.filter(p=>p.age<=21))
+     const picks=pool.filter(p=>!p.watch&&!p.studied).sort((a,b)=>b.r-a.r).slice(0,jobScore(s,st.id,1)>=75?3:2)
+     if(!picks.length)continue
+     const left=scoutDuration()
+     for(const p of picks)p.watch=left
+     s.jobs[key]={result:s.jobs[key]?.result,name:st.name,title:offices[key],uids:picks.map(p=>p.uid),left}
+   }else if(st.id==='sd'&&s.week%6===1||st.id==='comm'&&s.week%5===1||st.id==='doc'&&mine().players.some(p=>p.inj>0)){
+     s.jobs[key]={result:s.jobs[key]?.result,name:st.name,title:offices[key],left:1}
+   }
+ }
+}
+
 
 function interest(a,b,stage='',week=s.week+1,ticket=s.ticket){
  const other=a===s.id?b:a,home=a===s.id
@@ -6299,9 +6588,10 @@ function recordMeeting(a,b,x,y,pen=''){
 }
 let roundFlow=null,liveFromRoundFlow=false
 function drainRound(it){while(!it.next().done){}}
-function advance(){drainRound(playRound())}
+function advance(){if(!airLeft())drainRound(playRound())}
 function finish(){drainRound(finishSeason())}
 function nextRound(){
+ if(airBlocked())return
  if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция остановлена ('+(s.simControl?.pausedBy||'Пауза')+') — возобновите для продолжения');return}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  if(h2h&&typeof isH2HConfirmed==='function'&&!isH2HConfirmed(h2h)){showHeadToHeadPreview(h2h);return}
@@ -6311,18 +6601,21 @@ function nextRound(){
    return localTurn()
  }
  if(s.done){advance();return}
+ if(session24&&!getReadinessSummary().allReady)return toast('Ждём остальные ходы')
  if(!fixture()){beginFixtures();return}
  const [a,b]=fixture()
  modal('Превью матча',matchBrief(a,b)+'<div id="practiceModal">'+practice()+'</div><div class="row wrap">'+btn('Вернуться','D.close()')+'<button class="primary" onclick="startFixture(this,event)">Сыграть матч →</button></div>')
  D.scrollTop=0
 }
 function startFixture(button,event){
+ if(airBlocked())return
  if(button.disabled||event.detail>1||roundFlow)return
  button.disabled=true;D.close()
  if(s.auto&&!s.plan&&opponent()&&hosted&&aiCfg.ready){askPlan(true);return}
  beginFixtures()
 }
 function beginFixtures(){
+ if(airBlocked())return
  if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция на паузе');return}
  if(roundFlow||s.done)return
  if(typeof stopLive==='function')stopLive()
@@ -6334,6 +6627,7 @@ function beginFixtures(){
  continueFixtures()
 }
 function continueFixtures(button,event){
+ if(airBlocked())return
  if(button&&(button.disabled||event?.detail>1))return
  if(button){button.disabled=true;D.oncancel=null;if(D.open)D.close()}
  if(!roundFlow)return
@@ -6343,7 +6637,8 @@ function continueFixtures(button,event){
    if(step.done)break
    const val=step.value
    if(val&&typeof val==='object'&&val.kind==='live'){
-     if(!s.done&&s.last&&s.autoLive!==false){
+     if(s.last?.playedLive){delete s.last.playedLive;continue}
+     if(!airAuto&&!s.done&&s.last&&s.autoLive!==false){
        liveFromRoundFlow=true
        liveMatch(true)
        return
@@ -6353,8 +6648,9 @@ function continueFixtures(button,event){
    const html=typeof val==='string'?val:val.html
    const noteTxt=(typeof val==='object'&&val.note)?val.note:'Кубковый матч • отдельный матч после тура'
    const btnTxt=(typeof val==='object'&&val.button)?val.button:'Сыграть кубковый матч →'
+   if(session24&&val?.kind==='preview')airStart({a:val.a,b:val.b,stage:val.stage,note:noteTxt})
    D.onclose=null
-   D.innerHTML=html+'<div class="row"><small>'+escapeText(noteTxt)+'</small><button class="primary" onclick="continueFixtures(this,event)">'+escapeText(btnTxt)+'</button></div>'
+   D.innerHTML=html+'<div class="row"><small>'+escapeText(noteTxt)+'</small><button class="primary" data-cup-start '+(airLeft()?'disabled':'')+' onclick="continueFixtures(this,event)">'+escapeText(btnTxt)+'</button></div>'
    D.oncancel=e=>e.preventDefault()
    if(!D.open)D.showModal()
    D.scrollTop=0
@@ -6362,8 +6658,15 @@ function continueFixtures(button,event){
  }
  roundFlow=null
  liveFromRoundFlow=false
- saveCareer()
- if(session24)openRoom(false)
+ if(!session24)saveCareer()
+ if(session24){
+   airAuto=false
+   for(const owner of getAllHumanOwners())owner.ready=false
+   if(s.simControl)s.simControl.hostReady=false
+   saveCareer()
+   airStart()
+   openRoom(false)
+ }
 }
 function activeLeague(i){return !s.activeLeagues||s.activeLeagues.includes(i)}
 function leagueOptions(current){return L.map((n,i)=>activeLeague(i)?'<option value="'+i+'" '+(i===current?'selected':'')+'>'+n+'</option>':'').join('')}
@@ -6383,6 +6686,146 @@ function updateLeagues(){
  const ids=all.filter(el=>el.checked).map(el=>+el.value)
  $('#leagueCount').textContent=ids.length+' из '+L.length+' • клубов '+sum(ids.map(i=>sizes[i]))
  return ids
+}
+
+// Общий эфир комнаты. Дедлайн ведущего, без сохранения в карьере.
+const AIR_MS=300000
+let air=null,airTimer=null,airBar=null,airDialog=null,airAuto=false,airBusy=false
+function airLeft(){return air?Math.max(0,Math.ceil((air.until-Date.now())/1000)):0}
+function airClock(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
+function airStop(){
+ if(air?.info.cup&&roundFlow){
+   const b=D.querySelector?.('[data-cup-start]')
+   if(b)b.disabled=false
+ }
+ clearInterval(airTimer);airTimer=null
+ airDialog?.close();airDialog?.remove();airBar?.remove()
+ airDialog=airBar=air=null
+}
+function airStart(cup=null){
+ if(!session24||IS_GUEST||(!cup&&s.done))return
+ const data={end:Date.now()+AIR_MS,cup}
+ airInstall(data,0)
+ if(cup)roomRequest('meta',undefined,undefined,buildGuestMeta()).catch(()=>toast('Не удалось обновить эфир гостей'))
+}
+function airSync(data){
+ const info=data.meta?.air
+ if(!info){if(air&&IS_GUEST)airStop();return}
+ if(air?.info.end===info.end)return
+ const offset=Date.now()-(data.serverNow||Date.now())
+ if(info.end+offset>Date.now())airInstall(info,offset)
+}
+function airInstall(info,offset){
+ airStop()
+ air={info,until:info.end+offset,answers:{},page:-1,career:s}
+ airTimer=setInterval(airTick,250)
+ airTick()
+}
+function airBlocked(){
+ if(!airLeft())return false
+ airOpen()
+ return true
+}
+function airProgramme(){
+ const cup=air.info.cup
+ const pair=cup?[cup.a,cup.b]:fixture()
+ const [a,b]=pair||[]
+ const teams=pair?titleOf(a)+' — '+titleOf(b):'Свободный тур'
+ const own=pair&&pair.includes(s.id)
+ const buzz=own?interest(a,b,cup?.stage||''):null
+ const label=cup?.note||L[league(s.id)]+' · тур '+(s.week+1)
+ const form=mine().form.slice(-5).join(' · ')||'Начало сезона'
+ const injured=mine().players.filter(p=>p.inj>0).length
+ const key=best(mine()).find(p=>!p.inj)?.n
+ const context=buzz?[label,buzz.level+' · '+buzz.heat+'/100',...buzz.reasons,'Прогноз посещаемости — '+buzz.crowd.toLocaleString('ru-RU')].join(' · '):label
+ const tired=mine().players.filter(p=>!p.inj&&p.fit<75).length
+ const doctor=tired?'Врач рекомендует снизить нагрузку. Усталых игроков — '+tired+'.':'Врач не видит признаков переутомления у здоровых игроков.'
+ const rival=own?titleOf(a===s.id?b:a):'соперник'
+ const quote=air.quote?'На пресс-конференции вы сказали «'+air.quote+'». ':''
+ const high=buzz?.heat>=60
+ const press=high?['Пресс-конференция','Трибуны ждут победы. Что обещаете перед матчем?',context,
+   [['Будем играть на победу','В прессе обсуждают смелое обещание владельца.'],['Снимем давление с игроков','Журналисты отметили спокойный настрой клуба.']]]:
+   s.week%2&&key?['Пресс-конференция','Какую роль получит '+key+' в следующем матче?',doctor,
+   [['Он один из лидеров','Журналисты ждут яркой игры лидера.'],['Состав определяет тренер','В прессе отметили самостоятельность штаба.']]]:null
+ return [
+  ['Превью',teams,context+' · '+doctor],
+  press||['Пресс-конференция','Травмированных в клубе — '+injured+'. Как распределите нагрузку?',
+    'Журналист • Форма команды за последние игры — '+form,
+    [['Доверимся молодёжи','В заголовках — шанс для воспитанников академии.'],['Решение за тренером','Пресса отметила доверие владельца к штабу.']]],
+  ['Фан-сектор',high?'Мы готовим большой перформанс. Чего ждёте от трибун?':'Что скажете трибунам перед игрой?',mine().name+' · доверие болельщиков '+Math.round(s.fan)+'%',
+    [[own&&a===s.id?'Пусть нас услышит весь город':'Спасибо за поддержку на выездах','Фанаты подняли клубные шарфы и скандируют название команды.'],['Будем бороться до свистка','Трибуны отвечают хором «До конца!»']]],
+  ['ТВ-студия',own?'Впереди '+rival+'. На что сделаете ставку?':'Как клуб готовится к следующей игре?',
+    quote+(key?'В центре внимания — '+key+'. Форма клуба — '+form:'В студии обсуждают глубину состава.'),
+    [['На высокий прессинг','Аналитики обсуждают риск свободных зон за спинами защитников.'],['На быстрые контратаки','В студии разбирают первый пас после перехвата.']]],
+  ['Перед свистком',teams,'Проверьте состав и готовность. '+(air.info.cup?'Затем продолжится кубковая встреча.':IS_GUEST?(guestState.ready?'Ваш ход принят.':'Отправьте ход ведущему.'):'Дождитесь подтверждения ходов гостей.')]
+ ]
+}
+function airOpen(){
+ if(!air||typeof document==='undefined'||!document.body?.append)return
+ if(!airDialog){
+   airDialog=document.createElement('dialog')
+   airDialog.style.cssText='width:min(590px,94vw);background:linear-gradient(140deg,#122e38,#101827);color:#edf5fa;border:1px solid #39636a;border-radius:18px'
+   document.body.append(airDialog)
+ }
+ airRender()
+ if(!airDialog.open)airDialog.showModal()
+}
+function airRender(){
+ const d=airDialog
+ if(!d||!air)return
+ const list=airProgramme(),k=air.page,[name,title,desc,options]=list[k]
+ const answer=air.answers[k]
+ d.innerHTML='<div class="row"><strong style="color:#bdf66e">В ЭФИРЕ · '+name+'</strong><b data-clock></b></div><progress max="300" style="width:100%;accent-color:#bdf66e;margin:15px 0"></progress><small>'+list.map((p,i)=>i===k?'<b style="color:#bdf66e">'+p[0]+'</b>':p[0]).join('　')+'</small><h2>'+escapeText(title)+'</h2><p>'+escapeText(desc)+'</p><div data-options class="row wrap"></div><button style="margin-top:16px" data-close>Вернуться в клуб</button>'
+ const box=d.querySelector('[data-options]')
+ if(answer!=null)box.textContent=options[answer].join(' · ')
+ else options?.forEach(([text],i)=>{
+   const b=document.createElement('button');b.textContent=text
+   b.onclick=()=>{if(air&&air.page===k&&air.answers[k]==null){air.answers[k]=i;if(k===1)air.quote=text;airRender()}}
+   box.append(b)
+ })
+ d.querySelector('[data-close]').onclick=()=>d.close()
+ airPaint()
+}
+function airPaint(){
+ if(!airDialog)return
+ airDialog.querySelector('[data-clock]').textContent=airClock(airLeft())
+ airDialog.querySelector('progress').value=300-airLeft()
+}
+function airTick(){
+ if(!air)return
+ if(s!==air.career||(!IS_GUEST&&!session24)){airStop();return}
+ const t=airLeft()
+ if(!t){
+   const cup=air.info.cup
+   airStop()
+   toast('00:00 · Перерыв завершён')
+   if(IS_GUEST)return
+   if(cup&&roundFlow){
+     const b=D.querySelector?.('[data-cup-start]')
+     if(b)b.disabled=false
+     if(airAuto&&!isSimPaused())continueFixtures(b)
+   }else if(s.second?.autoAdvance&&getReadinessSummary().allReady&&!isSimPaused())runAutoAdvanceRound()
+   return
+ }
+ const k=Math.floor((300-Math.min(t,300))/60)
+ if(typeof document==='undefined'||!document.body?.append){air.page=k;return}
+ if(!airBar){
+   airBar=document.createElement('button')
+   airBar.style.cssText='position:fixed;bottom:12px;right:12px;z-index:9999;background:#bdf66e;color:#0b2026;box-shadow:0 4px 18px #0006;max-width:94vw;font-variant-numeric:tabular-nums'
+   airBar.onclick=airOpen
+ }
+ const parent=D.open?D:document.body
+ if(airBar.parentNode!==parent)parent.append(airBar)
+ if(k!==air.page){
+   air.page=k
+   air.label=airProgramme()[k][0]
+   if(airDialog?.open)airRender()
+   else if(!D.open&&k===0)airOpen()
+   else toast(air.label+' · открыть эфир')
+ }
+ const text='● '+air.label+'　'+airClock(t)
+ if(airBar.textContent!==text)airBar.textContent=text
+ airPaint()
 }
 
 const hub=$('#startHub')
@@ -6424,9 +6867,9 @@ function startGuide(){
  modal('Как играть','<p>В новой карьере отметьте активные лиги, затем выберите клуб. Второй владелец подключается из кабинета. В «Стратегии» задайте цель сезона и лимиты для спортивного директора. В «Управлении» подпишите спонсорский контракт.</p><p>Перед матчем откройте «Менеджер» и посмотрите план штаба. Нажмите «Сыграть тур», чтобы перейти к матчу.</p><p>Кнопка «Главное меню» в боковой панели возвращает сюда. Новая карьера заменяет прежнюю после подтверждения.</p><p>В «Составе» и на рынке нажмите имя игрока для просмотра характеристик. В карточке закажите скаутский отчёт. Развитие зависит от тренировок и матчей.</p><p>В диалогах с персоналом выдавайте поручения. У игрока можно взять обязательство по игровому времени. Результат появится в переписке.</p><p>F11 переключает режим экрана. Esc закрывает диалог или возвращает окно.</p>')
 }
 function showInitialSquad(){
- let players=db[19][1],group=(pos,title)=>'<label>'+title+' · '+players.filter(p=>p[1]===pos).length+'</label>'+players.map(([n,p,m,g,r],i)=>p===pos?row('<span class="chip">'+shirt(i)+'</span> '+n,'<span class="agePair"><input aria-label="Возраст • '+n+'" type="number" required min="14" max="55" id="age'+i+'" value="'+startAges[i]+'"><b>'+r+'</b></span>'):'').join('')
+ let players=db[19][1],group=(pos,title)=>'<label>'+title+' · '+players.filter(p=>p[1]===pos).length+'</label>'+players.map(([n,p,m,g,r],i)=>p===pos?row('<span class="chip">'+shirt(i)+'</span> '+n,'<span class="agePair"><input aria-label="Возраст • '+n+'" type="number" required min="14" max="55" id="age'+i+'" value="'+startAges[i]+'" oninput="this.nextElementSibling.textContent=temzaStart('+r+',Number(this.value))"><b>'+temzaStart(r,startAges[i])+'</b></span>'):'').join('')
  D.className='squad-start';D.onclose=()=>{D.className='';D.onclose=null}
- modal('ФК «Темза» • стартовая заявка','<small>Юрга · '+players.length+' игроков · Справа указаны возраст и рейтинг. Возраст можно изменить для новых карьер.</small><form onsubmit="saveAges(event)"><div class="squad-cols"><div>'+group('в','Вратари')+group('з','Защитники')+group('н','Нападающие')+'</div><div>'+group('п','Полузащитники')+'</div></div><div class="ageFoot"><button type="button" onclick="defaultAges.forEach((a,i)=>document.getElementById(\'age\'+i).value=a)">По умолчанию</button><button class="primary">Сохранить возраст</button></div></form>')
+ modal('ФК «Темза» • стартовая заявка','<small>Юрга · '+players.length+' игроков · Справа указаны возраст и рейтинг. Возраст можно изменить для новых карьер.</small><form onsubmit="saveAges(event)"><div class="squad-cols"><div>'+group('в','Вратари')+group('з','Защитники')+group('н','Нападающие')+'</div><div>'+group('п','Полузащитники')+'</div></div><div class="ageFoot"><button type="button" onclick="defaultAges.forEach((a,i)=>{const e=document.getElementById(\'age\'+i);e.value=a;e.oninput()})">По умолчанию</button><button class="primary">Сохранить возраст</button></div></form>')
 }
 let startAges=defaultAges.slice()
 const agesKey=key+'-ages-'+defaultAges.join('-')

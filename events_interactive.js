@@ -37,14 +37,16 @@ function loanOutPlayer(uid,targetClubIdx){
   let c=mine(),p=c.players.find(x=>x.uid===uid)
   if(!p)return toast('Игрок не найден')
   if(p.uid===1926)return toast('Игорь Шатов — символ клуба, аренда невозможна')
-  if(p.loan&&p.loan.to!==c.i)return toast('Игрок уже в аренде')
+  if(p.loan)return toast('Игрок уже в аренде')
   let activeCount=c.players.filter(x=>!(x.loan&&x.loan.to!==c.i)).length
   if(activeCount<=16)return toast('В составе должно остаться минимум 16 игроков')
   let pool=teams(league(s.id)).filter(x=>x.i!==s.id)
   let dest=targetClubIdx!=null?team(targetClubIdx):pick(pool)
-  if(!dest)return toast('Нет доступного клуба')
+  if(!dest||dest===c||dest.players.some(x=>x.uid===uid))return toast('Нет доступного клуба')
+  if(!canSell(c,p))return toast('Недостаточно игроков этой позиции')
+  c.players.splice(c.players.indexOf(p),1);dest.players.push(p)
   let fee=Math.max(0.2,Math.round(price(p)*0.12*100)/100)
-  p.loan={from:c.i,to:dest.i,until:s.year+1,fee,toName:dest.name}
+  p.loan={from:c.i,to:dest.i,until:s.year+1,fee,minutes:0,fromName:c.name,toName:dest.name}
   p.onList=''
   p.morale=clip((p.morale??76)+4,35,99)
   money(fee,'Аренда исходящая • '+p.n+' → '+dest.name)
@@ -54,10 +56,11 @@ function loanOutPlayer(uid,targetClubIdx){
   render()
 }
 
-function loanInPlayer(clubIdx,uid){
+function loanInPlayer(clubIdx,uid,offered){
   let from=team(clubIdx),p=from?.players.find(x=>x.uid===uid)
   if(!from||!p||from===mine())return
-  let fee=Math.max(0.3,Math.round(price(p)*0.15*100)/100)
+  if(p.loan||p.uid===1926||!canSell(from,p))return toast('Игрок недоступен для аренды')
+  let fee=offered??Math.max(0.3,Math.round(price(p)*0.15*100)/100)
   if(s.cash<fee)return toast('Нужно '+fmt(fee)+' за аренду')
   if(from.players.length<=16)return toast('Клуб не готов отпускать игрока')
   from.players.splice(from.players.indexOf(p),1)
@@ -70,25 +73,38 @@ function loanInPlayer(clubIdx,uid){
   render()
 }
 
+function loanRegister(){
+ const deals=s.clubs.flatMap(c=>c.players.filter(p=>p.loan&&(p.loan.from===s.id||p.loan.to===s.id)).map(p=>({c,p})))
+ return '<details><summary>Аренды · '+deals.length+'</summary>'+deals.map(({c,p})=>row(escapeText(p.n)+' · '+escapeText(team(p.loan.from).name)+' → '+escapeText(c.name), (p.loan.minutes||0)+' мин · до лета '+p.loan.until+(p.loan.to===s.id&&p.loan.buyout?btn('Выкупить за '+fmt(p.loan.buyout),'buyLoan('+p.uid+')',s.cash<p.loan.buyout):''))).join('')+'</details>'
+}
+function buyLoan(uid){
+ const p=mine().players.find(x=>x.uid===uid),l=p?.loan
+ if(!l||l.to!==s.id||!(l.buyout>0)||s.cash<l.buyout||!confirm('Выкупить '+p.n+' за '+fmt(l.buyout)+'?'))return
+ p.loan=null;s.spent+=l.buyout;money(-l.buyout,'Выкуп • '+p.n);saveCareer();render()
+}
+function settleLoanLists(){
+ for(const c of s.clubs){
+   for(const p of c.players.slice()){
+     if(!p.loan||p.loan.from!==c.i||p.loan.to===c.i)continue
+     const dest=team(p.loan.to)
+     if(!dest){p.loan=null;continue}
+     c.players.splice(c.players.indexOf(p),1)
+     if(!dest.players.some(x=>x.uid===p.uid))dest.players.push(p)
+   }
+ }
+}
 function returnLoansEndOfSeason(){
-  if(!s)return
-  let c=mine(),returnedOut=0,returnedIn=0
-  for(let i=c.players.length-1;i>=0;i--){
-    let p=c.players[i]
-    if(!p.loan)continue
-    if(p.loan.from===c.i&&p.loan.to!==c.i){
-      // Returned from outgoing loan — gained playing time & grew!
-      if(p.age<=24&&p.r<p.pot)p.r=Math.min(p.pot,p.r+2)
-      p.loan=null;p.morale=clip((p.morale??76)+3,40,99);returnedOut++
-    }else if(p.loan.to===c.i&&p.loan.from!==c.i){
-      let orig=team(p.loan.from)
-      p.loan=null
-      c.players.splice(i,1)
-      if(orig)orig.players.push(p)
-      returnedIn++
-    }
-  }
-  if(returnedOut||returnedIn)note('Аренды завершены • Вернулись в клуб: '+returnedOut+', ушли обратно: '+returnedIn)
+ settleLoanLists()
+ for(const c of s.clubs)for(const p of c.players.slice()){
+   const l=p.loan
+   if(!l||l.until>s.year)continue
+   const orig=team(l.from)
+   if(!orig||orig===c)continue
+   c.players.splice(c.players.indexOf(p),1)
+   if(!orig.players.some(x=>x.uid===p.uid))orig.players.push(p)
+   p.loan=null
+   if([l.from,l.to].includes(s.id))note('Аренда завершена • '+p.n+' → '+orig.name+' · '+(l.minutes||0)+' мин.')
+ }
 }
 
 function managerAutoDelegation(){
@@ -145,7 +161,7 @@ function generateBetweenMatchEvent(){
       title:'Запрос по избыточному игроку: '+sp.n,
       text:'В составе сейчас '+c.players.filter(x=>!(x.loan&&x.loan.to!==c.i)).length+' игроков. «'+(rival?rival.name:'Соперник')+'» предлагает забрать '+sp.n+' ('+sp.p.toUpperCase()+', '+sp.age+' л., рейт. '+sp.r+') в аренду или выкупить за '+fmt(offer)+'.',
       choices:[
-        {label:'Отдать в аренду (получит практику)',desc:'Разгрузим состав, игрок вырастет к лету',custom:'loan_player',uid:sp.uid,targetClub:rival?.i,fan:1,morale:2,trust:1,cash:0},
+        {label:'Отдать в аренду (получит практику)',desc:'Разгрузим состав, рост будет зависеть от практики',custom:'loan_player',uid:sp.uid,targetClub:rival?.i,fan:1,morale:2,trust:1,cash:0},
         {label:'Продать за '+fmt(offer),desc:'Пополним кассу и сократим зарплатную ведомость',custom:'sell_player',uid:sp.uid,offerCash:offer,fan:0,morale:0,trust:1,cash:0},
         {label:'Оставить в обойме',desc:'Сохранить глубину состава на сезон',fan:0,morale:-1,trust:0,cash:0}
       ]
@@ -273,6 +289,7 @@ async function requestAiEvent(){
 function openNegotiation(type,clubIdx,uid){
   let c=team(clubIdx),p=c?.players.find(x=>x.uid===uid)
   if(!c||!p)return
+  if(p.loan)return toast('У игрока действует аренда')
   if((type==='buy'||type==='sell')&&typeof transferBlockReason==='function'){
     const br=transferBlockReason(c,p,type==='buy')
     if(br)return toast(br)
@@ -280,6 +297,7 @@ function openNegotiation(type,clubIdx,uid){
   ensurePlayerV2(p,clubIdx)
   let baseVal=type==='contract'?Math.max(0.05,Math.round(wage(p)*1.15*100)/100):type==='loan'?Math.max(0.3,Math.round(price(p)*0.15*100)/100):price(p)
   let targetVal=type==='sell'?Math.round(baseVal*0.92*100)/100:Math.round(baseVal*1.12*100)/100
+  targetVal=Math.round(targetVal*(1+(type==='sell'?1:-1)*(jobScore(s,'sd')-70)*.002)*100)/100
   negState={
     type,clubIdx,uid,playerName:p.n,clubName:c.name,rating:p.r,age:p.age,
     offer:baseVal,target:targetVal,patience:100,round:1,
@@ -358,7 +376,7 @@ async function submitNegotiationOffer(){
   if(decision==='accept'){
     ns.done=true
     let c=team(ns.clubIdx),p=c?.players.find(x=>x.uid===ns.uid)
-    if(p){
+    if(p&&!p.loan){
       if(ns.type==='contract'){
         p.contract=(s.year||2024)+3
         p.morale=clip((p.morale??76)+8,40,99)
@@ -381,7 +399,7 @@ async function submitNegotiationOffer(){
           note('Продажа • '+p.n+' продан за '+fmt(ns.offer))
         }
       }else if(ns.type==='loan'){
-        loanInPlayer(ns.clubIdx,ns.uid)
+        loanInPlayer(ns.clubIdx,ns.uid,ns.offer)
       }
     }
   }else if(decision==='reject'||ns.patience<=0){

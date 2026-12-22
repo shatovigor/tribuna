@@ -1,6 +1,6 @@
 const duties={
- 'staff:manager':['Схема, стартовый состав и ротация','Читай игру как прагматик. Объясни один риск и конкретный ход. Не совершай сделок.','Как сыграем против ближайшего соперника?'],
- coach:['Тренировки, развитие, мораль команды','Говори как наставник из раздевалки. Отмечай конкретную работу игрока. Не распоряжайся трансферами.','Кому нужен отдельный план развития?'],
+ 'staff:manager':['Недельный план занятий, схема, состав и ротация','Читай игру как прагматик. Объясни один риск и конкретный ход. Не совершай сделок.','Как сыграем против ближайшего соперника?'],
+ coach:['Проведение занятий, развитие игроков и мораль','Говори как наставник из раздевалки. Отмечай конкретную работу игрока. Не распоряжайся трансферами.','Кому нужен отдельный план развития?'],
  'staff:sd':['Контракты, аренды, продажи и покупки','Веди переговоры с позиции клуба. Взвешивай цену, лимит и игровой спрос. Не обещай завершённую сделку.','Какие контракты требуют внимания?'],
  'staff:scout':['Поиск кандидатов и отчёты о потенциале','Говори как наблюдатель. Отличай увиденные качества от ещё скрытого потенциала. Не веди переговоров.','Кого стоит изучить и почему?'],
  'staff:doc':['Травмы, усталость и восстановление','Веди короткий медицинский разбор по списку, без выдуманных диагнозов и сроков.','Кому нужен отдых перед игрой?'],
@@ -14,9 +14,9 @@ const duties={
 }
 function duty(p){return duties[p.id]||duties[p.type]}
 function departmentList(){
- return box('Персонал • 7 должностей',Object.keys(duties).slice(0,7).map(id=>{
+ return box('Персонал • 7 должностей',btn('Рынок труда','jobMarket()')+Object.keys(duties).slice(0,7).map(id=>{
    const p=getNpcProfile(id)
-   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'</small>',btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
+   return row('<b>'+escapeText(p.role)+'</b><small>'+duty(p)[0]+'<br>'+staffLine(id)+'</small>',btn(escapeText(p.name),"openNpc('"+(id==='coach'?'coach':'staff')+"','"+id+"')"))
  }).join(''))
 }
 function specialistFacts(p,ctx){
@@ -32,7 +32,7 @@ function specialistFacts(p,ctx){
  if(p.id==='staff:doc')return {...data,health:squad.map(x=>[x.n,x.inj,Math.round(fresh(x))]),columns:'имя, травма в турах, свежесть'}
  if(p.id==='staff:acad')return {...data,youth:s.youth.map(x=>[x.n,x.age,x.r,potentialText(x)])}
  if(p.id==='staff:scout')return {...data,reports:s.clubs.flatMap(c=>c.players.filter(x=>x.watch||x.studied).map(x=>[x.n,c.name,x.r,potentialText(x),x.watch||0])).slice(0,20),candidates:scoutPool().slice(0,3).map(x=>[x.n,x.r,x.age])}
- if(p.id==='staff:manager'||p.id==='coach')return {...data,squad_summary:ctx.squad_summary,players:squad.map(x=>[x.n,x.p,x.r,x.inj,Math.round(fresh(x)),x.morale]),plan:(s.plan||staff())?.formation,practice:loads[s.load||0]}
+ if(p.id==='staff:manager'||p.id==='coach')return {...data,squad_summary:ctx.squad_summary,players:squad.map(x=>[x.n,x.p,x.r,x.inj,Math.round(fresh(x)),x.morale]),plan:(s.plan||staff())?.formation,practice:(trainingPlan(mine(),s)[dayIndex(s)]||'Подготовка завершена')}
  if(p.id==='city')return {...data,district:ctx.staff_and_district,seats:s.seat*1000}
  return {...publicFacts,support:s.fan}
 }
@@ -49,6 +49,7 @@ function offlineRole(prof,msg){
    if(p.inj)return out('Восстанавливаюсь. До возвращения ещё '+p.inj+' т.')
    return out('В чемпионате у меня '+pst(p).mins+' мин. '+(pst(p).mins<45*Math.max(1,s.week)?'Хочу чаще выходить на поле.':'Хочу сохранить место в составе.')+' Мой контракт до '+p.contract+' года.')
  }
+ if(id==='staff:manager'&&/тренир|нагруз|занят/i.test(msg))return out('Мой план на неделю — '+(dayIndex(s)?s.weekWork.plan:trainingPlan(mine(),s)).join(', ')+'. Врач следит за нагрузкой, отчёты в почте.')
  if(id==='staff:manager'){const plan=s.plan||staff();return out(plan?'Я бы выбрал '+plan.formation+' • '+styles[plan.style]+'. '+plan.reason:'Пока нет соперника. Вернёмся к схеме после жеребьёвки.')}
  if(id==='staff:doc'){
    const names=squad.filter(x=>x.inj||fresh(x)<80).map(x=>x.n+(x.inj?' — травма, туров '+x.inj:' — свежесть '+Math.round(fresh(x))+'%'))
@@ -58,7 +59,7 @@ function offlineRole(prof,msg){
  if(id==='staff:acad'){const y=best({players:s.youth})[0];return out(y?'Сейчас ближе всех к основе '+y.n+' — рейтинг '+y.r+'. Перед переводом обсудим игровое время.':'Жду нового набора в академию.')}
  if(id==='staff:comm'){const match=leagueRun().find(x=>x.home);return out(match?'При цене '+s.ticket+' € ожидаю '+interest(s.id,match.opp.i,'',match.week).crowd+' зрителей на игре с «'+match.opp.name+'».':'В пяти ближайших турах домашних матчей нет.')}
  if(id==='coach'&&/мотивиру|подними мораль/.test(msg))return {...out('Соберу команду перед тренировкой. Важно, чтобы парни почувствовали поддержку.'),action:'boost_morale'}
- if(id==='coach'){const young=best(mine()).filter(x=>x.age<=22).slice(0,3);return out('На тренировках работаем в режиме «'+loads[s.load||0]+'». '+(young.length?'Хочу уделить время молодым. В первую очередь — '+young.map(x=>x.n).join(', ')+'.':'Сосредоточимся на восстановлении основы.'))}
+ if(id==='coach'){const young=best(mine()).filter(x=>x.age<=22).slice(0,3);return out('На тренировках работаем в режиме «'+(trainingPlan(mine(),s)[dayIndex(s)]||'Подготовка завершена')+'». '+(young.length?'Хочу уделить время молодым. В первую очередь — '+young.map(x=>x.n).join(', ')+'.':'Сосредоточимся на восстановлении основы.'))}
  if(prof.type==='rival')return out('Я представляю «'+p.name+'». Готов обсуждать предметное предложение, если оно усилит мой клуб.')
  if(id==='fans')return out('Билет стоит '+s.ticket+' €. '+(s.ticket>=40?'Для семей это дорого. Просим снизить цену.':'Нам нужен смелый футбол и свои ребята на поле!'))
  if(id==='press')return out('Вы поставили цель попасть в топ-'+s.goal+'. Что будете менять, если команда отстанет от графика?')
@@ -74,3 +75,59 @@ function roleActions(prof){
  if(prof.id==='staff:sd')return ['none','delegate_transfers_manager','delegate_transfers_owner','list_surplus_loan','list_surplus_sale']
  return prof.id==='coach'?['none','boost_morale']:['none']
 }
+
+function staffCandidates(){
+ const first=['Роман','Марат','Никита','Виктор','Матвей','Давид','Михаил','Лев','Денис','Илья','Степан','Борис']
+ const last=['Анохин','Шилов','Зубков','Рыбин','Золотарёв','Соколов','Северин','Булатов','Леонов','Зимин','Карпов','Белов','Шишкин','Архипов','Данилов','Щербаков','Лапин','Ушаков','Фомин','Лавров','Панов']
+ return Object.keys(jobSkills).flatMap((id,j)=>[0,1,2].map(i=>{
+   const n=j*3+i,h=_hashU(s.year*113+n*511)
+   const skills=[57+h%14+i*10,60+(h>>>8)%27]
+   const grade=i===2?2:1
+   const wage=id==='coach'?coaches[grade][2]:Math.round((skills[0]+skills[1]-100)/6)/100
+   return {id,n,grade,name:first[h%first.length]+' '+last[(n+s.year)%last.length],skills,wage,fee:Math.round(wage*800)/100}
+ }))
+}
+function vacancyLocked(id){return s.id===19&&['coach','manager'].includes(id)}
+function jobMarket(filter='manager'){
+ const choices=Object.keys(jobSkills)
+ const role=id=>id==='coach'?'Главный тренер':s.staff.find(x=>x.id===id).role
+ const current=filter==='coach'?s.coachInfo:s.staff.find(x=>x.id===filter)
+ const list=staffCandidates().filter(p=>p.id===filter&&p.name!==current.name&&!s.hiredStaff?.[s.year+'-'+p.n])
+ modal('Рынок труда • '+s.year,'<select aria-label="Должность" onchange="jobMarket(this.value)">'+choices.map(id=>'<option value="'+id+'" '+(filter===id?'selected':'')+'>'+role(id)+'</option>').join('')+'</select>'+
+   '<p>В штате • '+escapeText(current.name)+'<br>'+staffLine(filter)+' · '+fmt(filter==='coach'?coaches[s.coach][2]:current.wage)+'/тур</p>'+
+   (vacancyLocked(filter)?'<p>Жданов совмещает обе должности в «Темзе». Замена недоступна.</p>':'')+
+   (list.map(p=>box(escapeText(p.name),jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
+}
+function hireCandidate(n,year){
+ const p=staffCandidates()[n]
+ if(!p||year!==s.year||vacancyLocked(p.id)||s.hiredStaff?.[year+'-'+n]||s.cash<p.fee||roundFlow)return
+ const coach=p.id==='coach',old=coach?s.coachInfo:s.staff.find(x=>x.id===p.id)
+ if(!old||old.name===p.name||!confirm('Назначить '+p.name+' вместо '+old.name+'? Сейчас '+fmt(p.fee)+', далее '+fmt(p.wage)+' за тур.'))return
+ s.hiredStaff??={};s.hiredStaff[year+'-'+n]=true
+ if(coach){s.coach=p.grade;s.coachInfo={name:p.name,trust:70,mood:75,seasons:1,skills:p.skills}}
+ else Object.assign(old,{name:p.name,lvl:1,wage:p.wage,mood:75,loyalty:75,skills:p.skills})
+ const key=coach?'coach':'staff:'+p.id
+ if(s.jobs?.[key])s.jobs[key].name=p.name
+ if(s.npcChat)delete s.npcChat[key]
+ money(-p.fee,'Назначение • '+p.name)
+ saveCareer();D.close();render();toast('Назначен '+p.name)
+}
+function aiDepartments(){
+ s.jobs??={}
+ for(const st of s.staff){
+   const key='staff:'+st.id
+   if(s.jobs[key]?.left)continue
+   if(st.id==='scout'||st.id==='acad'){
+     if(s.week%4!==1)continue
+     const pool=st.id==='acad'?s.youth:s.clubs.filter(c=>c.i!==s.id).flatMap(c=>c.players.filter(p=>p.age<=21))
+     const picks=pool.filter(p=>!p.watch&&!p.studied).sort((a,b)=>b.r-a.r).slice(0,jobScore(s,st.id,1)>=75?3:2)
+     if(!picks.length)continue
+     const left=scoutDuration()
+     for(const p of picks)p.watch=left
+     s.jobs[key]={result:s.jobs[key]?.result,name:st.name,title:offices[key],uids:picks.map(p=>p.uid),left}
+   }else if(st.id==='sd'&&s.week%6===1||st.id==='comm'&&s.week%5===1||st.id==='doc'&&mine().players.some(p=>p.inj>0)){
+     s.jobs[key]={result:s.jobs[key]?.result,name:st.name,title:offices[key],left:1}
+   }
+ }
+}
+

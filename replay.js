@@ -20,6 +20,12 @@ function startLiveClock(){
   let ms=Math.max(100,Math.round(920/liveSpeed))
   liveTimer=setInterval(()=>{
     if(!D.open||!s.last){stopLive();return}
+    if(onPitch){
+      if(isSimPaused())return
+      stepPitch();updateLiveView()
+      if(!onPitch||s.last.events.at(-1)?.type==='ht'){stopLive();updateLiveView()}
+      return
+    }
     if(liveCursor>=s.last.events.length){stopLive();updateLiveView();return}
     liveCursor++
     updateLiveView()
@@ -34,12 +40,12 @@ function toggleLivePlay(){
   if(livePlaying){stopLive();updateLiveView()}
   else{
     cancelAnimationFrame(anim);let panel=$('#panel3d');if(panel)panel.style.display='none'
-    if(liveCursor>=s.last.events.length){liveCursor=1;liveActions=false}
+    if(!onPitch&&liveCursor>=s.last.events.length){liveCursor=1;liveActions=false}
     startLiveClock()
   }
 }
 function setLiveSpeed(sp){liveSpeed=sp;if(livePlaying)startLiveClock();else updateLiveView()}
-function finishLiveNow(){stopLive();liveCursor=s.last.events.length;updateLiveView()}
+function finishLiveNow(){stopLive();if(onPitch)stepPitch(true);liveCursor=s.last.events.length;updateLiveView()}
 function setLiveFilter(f){liveFilter=f;updateLiveView()}
 function setLiveTab(t){liveTab=t;updateLiveView()}
 function setReplayCam(c){cam=c;if(s.last)play(clipIndex,true)}
@@ -49,7 +55,7 @@ function toggle3dPause(){replayPaused=!replayPaused;let b=$('#btn3dPause');if(b)
 function vipAction(kind){
   if(!s.last)return
   if(s.last.vipUsed)return toast('В этом матче указание из ложи владельца уже дано')
-  if(!['support','youth','attack','bonus'].includes(kind)||!liveActions||liveCursor>=s.last.events.length||![s.last.a,s.last.b].includes(s.id))return
+  if(!['support','youth','attack','bonus'].includes(kind)||!liveActions||(!onPitch&&liveCursor>=s.last.events.length)||![s.last.a,s.last.b].includes(s.id))return
   let msg='',dFan=0,dTrust=0,dMorale=0
   if(kind==='support'){msg='Владелец поддержал команду из ложи — игроки получили заряд уверенности (+3 морали).';dMorale=3;dTrust=2}
   if(kind==='attack'){msg='Владелец потребовал яркий атакующий футбол в стиле Галицкого! Болельщики в восторге (+3 доверия фанатов).';dFan=3;dMorale=2;if(s.phil)s.phil.attack=clip(s.phil.attack+2,0,100)}
@@ -59,13 +65,14 @@ function vipAction(kind){
     msg='Владелец пообещал премию 0,50 млн € за самоотдачу! (+5 морали составу).'
     dMorale=5;dTrust=3
   }
+  if(onPitch)s.last.order=kind
   s.last.vipUsed=true
   if(kind==='youth'){msg='Владелец дал установку активнее доверять воспитанникам академии (+2 к курсу на молодёжь, +2 фанатам).';dFan=2;if(s.phil)s.phil.youth=clip(s.phil.youth+2,0,100)}
   s.fan=clip(s.fan+dFan,10,100)
   if(s.coachInfo)s.coachInfo.trust=clip(s.coachInfo.trust+dTrust,10,100)
   for(let p of mine().players)p.morale=clip((p.morale??76)+dMorale,35,99)
   let curEv=s.last.events[Math.max(0,liveCursor-1)]
-  let minNow=curEv?curEv.m:45
+  let minNow=s.last.minute??curEv?.m??45
   let scNow=curEv?curEv.score:[0,0]
   s.last.events.splice(liveCursor,0,{m:minNow,type:'vip',i:s.last.a===s.id?0:1,text:'🏛 Ложа владельца: '+msg,score:scNow,key:true})
   liveCursor++
@@ -154,8 +161,8 @@ function updateLiveView(){
   let r=s.last;if(!r)return
   let shown=r.events.slice(0,liveCursor)
   let lastEv=shown[shown.length-1]||r.events[0]||{m:0,score:[0,0],type:'ko'}
-  let finished=liveCursor>=r.events.length
-  let curMin=lastEv.m||0
+  let finished=!onPitch&&liveCursor>=r.events.length
+  let curMin=r.minute??lastEv.m??0
   const keyClips=shown.map((e,i)=>e.has3d?{e,i}:null).filter(Boolean)
   const available=finished?r.shots:(r.shots||[]).slice(0,keyClips.length)
   const latest=$('#lastClip'),strip=$('#panel3d .clips')

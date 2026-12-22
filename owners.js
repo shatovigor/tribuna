@@ -115,6 +115,7 @@ async function toggleAutoAdvance(force){
 function runAutoAdvanceRound(){
  const o=s&&s.second
  if(!o||!o.autoAdvance||s.done||roundFlow)return false
+ if(session24&&(airLeft()||airBusy||!getReadinessSummary().allReady))return false
  if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция на паузе ('+(s.simControl?.pausedBy||'Пауза')+')');return false}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  if(h2h&&!isH2HConfirmed(h2h)){
@@ -126,6 +127,13 @@ function runAutoAdvanceRound(){
  if(typeof stopLive==='function')stopLive()
  if(o.id===s.id&&o.ready&&o.move)s.plan={...o.move,source:'Совладелец',reason:'Совместное управление'}
  else if(!s.plan)s.plan=opponent()?localPlan(mine(),opponent()):(typeof staff==='function'?staff():null)
+ if(session24){
+   airAuto=true
+   liveFromRoundFlow=false
+   roundFlow=playRound()
+   continueFixtures()
+   return true
+ }
  const prevAutoLive=s.autoLive
  s.autoLive=false
  liveFromRoundFlow=false
@@ -218,7 +226,7 @@ function buildGuestMeta(){
  const rs=typeof getReadinessSummary==='function'?getReadinessSummary():{ready:o.ready?1:0,total:2}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  return {
-   week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
+   air:air?.info||null,week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
    hostClubId:s.id,
   mpSettings:typeof ensureMpSettings==='function'?ensureMpSettings():{},hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
    simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
@@ -337,7 +345,7 @@ async function roomRequest(op,board,snapshot,meta,extra){
 }
 
 async function closeRoom(){
- clearInterval(poll24);session24=null
+ airStop();airAuto=false;clearInterval(poll24);session24=null
  try{await roomRequest('close')}catch{toast('Для остановки сервера закройте игру.')}
  if(hasCareer&&!hub.hidden)render()
 }
@@ -356,7 +364,7 @@ async function openRoom(show=true){
      poll24=setInterval(async()=>{
        if(r!==session24||s!==current||roundFlow||s.done)return
        const allGuests=getAllHumanOwners()
-       if(allGuests.length&&allGuests.every(g=>g.ready))return
+       if(allGuests.length&&allGuests.every(g=>g.ready)&&!s.simControl?.paused)return
        try{
          const data=await roomRequest('poll')
          if(!data||data.turn!==r.turn||s!==current||session24!==r)return
@@ -365,6 +373,8 @@ async function openRoom(show=true){
            s.simControl.pausedBy=data.meta.pausedBy||''
          }
          let applied=0
+         airBusy=true
+         try{
          if(data.commits&&typeof data.commits==='object'){
            for(const [sidStr,cm] of Object.entries(data.commits)){
              const sid=Number(sidStr)
@@ -387,6 +397,8 @@ async function openRoom(show=true){
            else acceptMove(data.choice)
            applied++
          }
+         }finally{airBusy=false}
+         if(applied&&s.second?.autoAdvance&&getReadinessSummary().allReady&&runAutoAdvanceRound())return
          if(applied>0){
            const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():{}
            if(cfg.notifyTurnReady)toast('Получен ход гостя ('+getReadinessSummary().readyCount+'/'+getReadinessSummary().total+')')
@@ -517,6 +529,7 @@ function ensureGuestOverlay(){
 }
 
 function showGuestLogin(errMsg=''){
+ airStop()
  const el=ensureGuestOverlay()
  el.hidden=false
  const pre=guestState.code||(typeof location!=='undefined'?location.hash.slice(1):'')||(typeof sessionStorage!=='undefined'?sessionStorage.getItem('tribuna_guest_code')||'':'')
@@ -529,6 +542,7 @@ function showGuestLogin(errMsg=''){
 }
 
 function startGuestSolo(){
+ airStop()
  stopGuestPoll()
  IS_GUEST=false
  key='tribunaSoloGuest1'
@@ -616,7 +630,8 @@ function hydrateGuestState(data,isUpdate=false){
    toast('Загружен тур '+(s.week+1))
  }
  guestState.lastMatchKey=mKey
- if(guestState.ready)startGuestPoll()
+ airSync(data);showLiveFeed(data.meta?.feed)
+ if(guestState.ready||guestState.code)startGuestPoll()
  else stopGuestPoll()
 }
 
@@ -669,7 +684,7 @@ async function guestSubmitTurn(){
    try{const d=await res.json();if(d&&d.meta)guestState.meta=d.meta}catch{}
    guestState.ready=true
    render()
-   toast(guestState.meta?.autoAdvance?'Тур запущен! Ждём расчёт матча…':'Ход отправлен! Ждём ведущего…')
+   toast(airLeft()?'Ход принят. До конца эфира '+airClock(airLeft()):'Ход отправлен! Ждём ведущего…')
    startGuestPoll()
  }catch{
    toast('Нет связи с ведущим. Попробуйте ещё раз.')
@@ -700,7 +715,8 @@ function startGuestPoll(){
      const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true})})
      if(!res.ok)return
      const data=await res.json()
-     if(data.meta)guestState.meta=data.meta
+     if(!guestState.code)return
+     if(data.meta&&data.turn===guestState.turn){guestState.meta=data.meta;airSync(data);showLiveFeed(data.meta.feed)}
      if(data.turn&&data.turn!==guestState.turn){
        stopGuestPoll()
        await guestRefresh()
@@ -710,6 +726,8 @@ function startGuestPoll(){
 }
 
 function guestLogout(){
+ showLiveFeed(null)
+ airStop()
  stopGuestPoll()
  guestState.code=''
  try{sessionStorage.removeItem('tribuna_guest_code')}catch{}

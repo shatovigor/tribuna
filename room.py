@@ -219,6 +219,7 @@ class Guest(BaseHTTPRequestHandler):
                     'ready': already,
                     'slotId': slot_id,
                     'slots': _slots_summary(),
+                    'serverNow': int(time.time()*1000),
                     'meta': STATE.get('meta'),
                     'settings': STATE.get('settings') or (STATE.get('meta') or {}).get('mpSettings') or {},
                 }

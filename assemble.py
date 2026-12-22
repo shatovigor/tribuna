@@ -269,7 +269,7 @@ h=h.replace('''function modal(t,h){D.innerHTML='<div class="row"><h2>'+t+'</h2><
 h=h.replace('function saveCareer(){','function saveCareer(){if(roundFlow)return;').replace('const hub=',read('owners.js')+'\n'+read('tournaments.js')+'\n'+read('roles.js')+'\n'+read('preview.js')+'\nconst hub=')
 h=h.replace('weekDesk()+dashboard()', 'ownerDesk()+weekDesk()+dashboard()').replace('const gateInfo=fixture()', 'const secondMatch=s.second?otherPair():null;prepareSecond();const gateInfo=fixture()').replace('s.week++;progressRound()', 's.week++;settleSecond(secondMatch);progressRound()')
 h=h.replace('if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();if(session24)openRoom(false);return}')
-h=h.replace('progressRound();runJobs()\ns.plan=null','progressRound();s.plan=null;runJobs()')
+h=h.replace('progressRound();runJobs()\ns.plan=null','progressRound();s.plan=null;runJobs();aiDepartments()')
 h=h.replace('function saveCareer(){if(roundFlow)return;', 'function saveCareer(){if(roundFlow)return;')
 # Guest mode & mobile drawer hooks (v2.4 full 2nd owner)
 h = h.replace('<aside></aside>', '<div id="mobBackdrop" onclick="toggleMobNav(false)"></div><aside></aside>')
@@ -280,6 +280,9 @@ h = h.replace('<header><div><small>Сезон', '<header><div><button class="mob
 h = h.replace("из '+rounds(s.id)}</small>", "из '+rounds(s.id)}" + '$' + "{IS_GUEST&&guestState.meta?.autoAdvance?'　•　<span class=\"badge-auto\">Автономный режим</span>':''}</small>")
 h = h.replace('</h1></div><button class="primary" onclick="nextRound()">' + '$' + "{s.done?'Новый сезон':'Сыграть тур'}　→</button></header>", '</h1></div></div>' + '$' + "{IS_GUEST?('<button class=\"primary\" onclick=\"guestSubmitTurn()\" '+(guestState.ready||s.done?'disabled':'')+'>'+(guestState.ready?(guestState.meta?.autoAdvance?'⏳ Расчёт тура…':'✓ Ход отправлен'):(guestState.meta?.autoAdvance?'Сыграть тур →':'Подтвердить ход →'))+'</button>'):('<button class=\"primary\" onclick=\"nextRound()\">'+(s.done?'Новый сезон':'Сыграть тур')+'　→</button>')}</header>")
 h = h.replace('</script></html>', read('desktop.js') + '\n</script></html>')
+h=h.replace('p.push(...match(...p))','p.push(...(p===pair?yield* timedMatch(p[0],p[1],false,gateInfo):match(...p)))')
+h=h.replace('ensureV2();season();initCups();page=0;view=league(id)', 'seedProspects();ensureV2();season();initCups();page=0;view=league(id)')
+h=h.replace('s.coach=i;v=1;', 's.coach=i;v=1;if(s.coachInfo)delete s.coachInfo.skills;')
 Path('Owner.html').write_text(h, encoding='utf8')
 print('Successfully built Owner.html v2.5 (', len(h), 'bytes)')
 

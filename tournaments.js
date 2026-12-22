@@ -261,13 +261,13 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   const crowd=own?interest(a,b,stage):null
   if(own){
     yield {
-      kind:'preview',
+      kind:'preview',a,b,stage,
       html:matchBrief(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
       note:c.title+' · '+label
     }
   }else if(secondCup(a,b)){
     yield {
-      kind:'preview',
+      kind:'preview',a,b,stage,
       html:secondPreview(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
       note:'Второй клуб · '+c.title
     }
@@ -276,7 +276,7 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stage):null
   let x,y
   if(own||secSide){
-    ;[x,y]=match(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
+    ;[x,y]=yield* timedMatch(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
   }else{
     const pa=power(team(a)),pb=power(team(b))
     const delta=(pa-pb)*0.068+(stage==='Финал'?0:0.14)
