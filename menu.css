@@ -156,3 +156,33 @@ dialog:has(.brief24){width:800px;padding:22px}
 .v30-dmsg.char{background:rgba(74,222,128,.12);border-left:3px solid #4ade80}
 .v30-dmsg small{display:block;opacity:.7;font-size:10px;margin-bottom:2px}
 .v30-pbadge{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:5px 8px;margin:5px 0;border-radius:8px;background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.2);font-size:12px}
+
+/* === FM26/FM27 Portal, Hub, Global Search & FM Pro Dark Theme === */
+.fm-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#0f1a26;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:-8px 0 14px}
+.fm-search-wrap{display:flex;align-items:center;gap:6px;flex:1;min-width:210px}
+.fm-search-inp{flex:1;padding:7px 11px;font-size:13px;background:#182636;border:1px solid #2a3d52;border-radius:8px}
+.fm-topbar-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fm-accent-btn{background:#214a34;color:#bcfa64;border:1px solid #357653}
+.fm-subnav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.fm-portal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;margin-bottom:16px}
+.fm-tile{background:#131f2d;border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.fm-tile h3{font-size:15px;margin:0 0 8px;color:var(--green)}
+.fm-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.fm-pitch-svg{width:100%;max-width:680px;height:auto;display:block;margin:0 auto;border-radius:12px}
+
+/* FM Pro Dark theme override (toggled via body.fm-pro) */
+body.fm-pro{background:#090b12;--green:#a78bfa;--line:#26293d;--grey:#9ca3b8}
+body.fm-pro aside{background:#0e111b;border-right-color:#26293d}
+body.fm-pro section,body.fm-pro .card,body.fm-pro dialog,body.fm-pro .fm-tile{background:#141826;border-color:#26293d}
+body.fm-pro .fm-topbar{background:#111522;border-color:#2b3048}
+body.fm-pro aside button.active{background:#261f42;color:#c4b5fd}
+body.fm-pro .primary{background:#8b5cf6;color:#ffffff}
+body.fm-pro .fm-accent-btn{background:#2a1f4c;color:#d8b4fe;border-color:#5b3ba6}
+body.fm-pro .hero{background:#15182b}
+
+@media(max-width:600px){
+  .fm-topbar{padding:8px;gap:8px}
+  .fm-search-wrap{min-width:100%}
+  .fm-portal-grid{grid-template-columns:1fr}
+  .fm-subnav button{font-size:12px;padding:5px 8px}
+}

@@ -143,13 +143,13 @@ DLR = chr(36)
 h = (h
     .replace('onclick="advance()"', 'onclick="nextRound()"')
     .replace('Кубок двух лиг', 'континентальный кубок')
-    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь','Сетевая игра']")
-    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈','◷','⊕']")
+    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь','Сетевая игра','FM27 Хаб']")
+    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈','◷','⊕','⚡']")
     .replace(
         "tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:19px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷'][i]+'</span>'+t+'</button>').join('')",
-        "[0,13,14,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===6?'<label>Команда</label>':idx===10?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷','⊕'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
+        "[0,15,13,14,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===6?'<label>Команда</label>':idx===10?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷','⊕','⚡'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
     )
-    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage,multiplayerPage][page]()')
+    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage,multiplayerPage,fmHubPage][page]()')
     .replace(":'Сезон завершён • '+rank()+' место'", ":s.done?'Сезон завершён • '+rank()+' место':'Свободный тур'")
     .replace('<label>' + DLR + '{L[l]}</label>', '<label>' + DLR + '{L[l]}' + DLR + "{s.id===19?'　/　Юрга • Кемеровская область':''}</label>")
     .replace("grid(box('Повестка владельца'", "weekDesk()+dashboard()+grid(box('Повестка владельца'")
@@ -170,7 +170,7 @@ h = (h
 between(
     'function standings(){',
     'try{s=JSON.parse(localStorage',
-    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('v30_tournaments.js') + '\n' + read('v30_personas.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
+    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('v30_tournaments.js') + '\n' + read('v30_personas.js') + '\n' + read('v31_fm_core.js') + '\n' + read('v31_fm_ui.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
 )
 
 v2_css = """
@@ -254,7 +254,8 @@ assert len(ages)==len(tem[1]) and all(14<=a<=55 for a in ages)
 between('try{s=JSON.parse(localStorage.getItem(key))}', '</script></html>', 'const defaultAges='+js(ages)+'\n'+read('menu.js')+'\n')
 h=h.replace('uid:i*100+k','age:i===19?startAges[k]:undefined,uid:i*100+k')
 h=h.replace('try{localStorage.setItem(key,JSON.stringify(s))}catch{toast','try{if(hasCareer){localStorage.setItem(key,JSON.stringify(s));menuSaveOK=true}}catch{menuSaveOK=false;toast')
-h=h.replace('function render(){\ntry{if(hasCareer)', 'function saveCareer(){\ntry{if(hasCareer)').replace("toast('Сохранение недоступно')}\n$('aside').innerHTML", "toast('Сохранение недоступно')}\n}\nfunction render(){\nsaveCareer()\n$('aside').innerHTML")
+h=h.replace('function render(){\ntry{if(hasCareer)', 'function saveCareer(){\ntry{if(hasCareer)').replace("toast('Сохранение недоступно')}\n$('aside').innerHTML", "toast('Сохранение недоступно')}\n}\nfunction render(){\nif(typeof ensureFmState==='function')ensureFmState()\nif(typeof fmApplyTheme==='function')fmApplyTheme()\nsaveCareer()\n$('aside').innerHTML")
+h=h.replace('</header>'+chr(96)+'+', '</header>'+chr(96)+(chr(43)+"(typeof fmTopBarHtml==='function'?fmTopBarHtml():'')+"))
 h=h.replace('let l=league(s.id),w=s.week,pair=fixture()', 'applyLoad();let l=league(s.id),w=s.week,pair=fixture()')
 assert 'applyLoad();let l=' in h and 'weekDesk()+dashboard()' in h
 assert 'function saveCareer()' in h and 'function render()' in h

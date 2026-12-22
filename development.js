@@ -80,4 +80,5 @@ function progressRound(){
  for(const c of s.clubs){const o=squadOwner(c.i);for(const p of c.players){processPlayer(p,c===mine(),false,o);if(typeof updatePlayerAttributesRound==='function')updatePlayerAttributesRound(p,c,o,{junior:false})}}
  for(const y of s.youth){processPlayer(y,true,true);if(typeof updatePlayerAttributesRound==='function')updatePlayerAttributesRound(y,mine(),s,{junior:true})}
  for(const t of trialPool)if(!t.signed)processPlayer(t.y,false,false)
+ if(typeof fmProgressRound==='function')fmProgressRound()
 }

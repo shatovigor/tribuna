@@ -231,11 +231,12 @@ function strength(side,m,meta){
   let redPenalty=(11-activeCount)*5.5
   let [g,d,h,a]=l.map((v,i)=>n[i]?(v/n[i]+coachBonus):(60-redPenalty))
   if(typeof v30TeamMatchProfile==='function'){const vp=v30TeamMatchProfile(side,m,meta);g+=vp.gkAdj;d+=vp.defAdj;h+=vp.midAdj;a+=vp.attAdj}
+  let fmMod=(typeof fmMatchModifiers==='function')?fmMatchModifiers(side.c.i,null,m,meta):null
   let vip=(side.vipBoost||0)+(side.spirit||0)+((side.boss??70)-70)*.045
   return {
-    def:g*.29+d*.53+h*.18+(n[1]-4)*1.9+(style==='counter'?1.8:0)-philAtk*0.35-redPenalty*0.7+vip*0.4,
-    mid:h*.65+d*.2+a*.15+(n[2]-4)*1.6+(style==='control'?4:style==='press'?2.2:0)-redPenalty*0.8+vip*0.7,
-    att:a*.61+h*.31+d*.08+(n[3]-2)*1.6+(style==='press'?2.1:0)+philAtk-redPenalty*0.5+vip*0.9,
+    def:g*.29+d*.53+h*.18+(n[1]-4)*1.9+(style==='counter'?1.8:0)-philAtk*0.35-redPenalty*0.7+vip*0.4+(fmMod?fmMod.def:0),
+    mid:h*.65+d*.2+a*.15+(n[2]-4)*1.6+(style==='control'?4:style==='press'?2.2:0)-redPenalty*0.8+vip*0.7+(fmMod?fmMod.mid:0),
+    att:a*.61+h*.31+d*.08+(n[3]-2)*1.6+(style==='press'?2.1:0)+philAtk-redPenalty*0.5+vip*0.9+(fmMod?fmMod.att:0),
     atm:isUser?eff.atm:0
   }
 }
@@ -444,7 +445,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         let isPen=Math.random()<0.32
         let taker=pickSlot(side,[0,0,2,7]),gk=opp.xi[0]
         let chance=isPen?0.76:clip(0.11+(taker.p.r-75)*0.004,0.05,0.24)
-        if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(taker.p,gk.p,true),0.04,0.92)
+        if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(taker.p,gk.p,true),0.04,0.92);if(typeof fmMatchModifiers==='function'){const _fm=fmMatchModifiers(side.c.i,opp.c.i,m,meta);chance=clip(chance*(1+_fm.setPiece*0.04)*_fm.xgMult,0.04,0.94)}
         let goal=Math.random()<chance
         let kind=goal?'Гол':Math.random()<0.55?'Сейв':'Мимо'
         side.shots++;taker.sh++;side.xg+=chance;taker.xg+=chance;if(chance>=0.30)side.bigChances++
@@ -488,7 +489,7 @@ function* simulateGame(a,b,cup,meta,interactive){
     let gtype=isCorner?'после углового':quality>0.82?'в контратаке':quality<0.28?'дальним ударом':Math.random()<0.22?'головой':'с игры'
     let chance=clip(.042+.205*quality**1.85+.0032*gap+.0019*(attr(shooter.p,0)-stats[i].att)-((attr(gk.p,0)+attr(gk.p,5))/2-76)*0.0022,.022,.56)
     chance=clip(chance+(mental(shooter.p,1)-70)*(m>75?.00095:.00047)+(mental(assister.p,0)-70)*.0005-(weather==='Ветер'?.006:0),.02,.58)
-    if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(shooter.p,gk.p,false),.02,.62)
+    if(typeof v30ShotConversionMod==='function')chance=clip(chance*v30ShotConversionMod(shooter.p,gk.p,false),.02,.62);if(typeof fmMatchModifiers==='function'){const _fm=fmMatchModifiers(side.c.i,opp.c.i,m,meta);chance=clip(chance*_fm.xgMult*(isCorner?(1+_fm.setPiece*0.05):1),.02,.66)}
     let roll=Math.random()
     let goal=roll<chance
     if(goal){
@@ -588,6 +589,7 @@ function* simulateGame(a,b,cup,meta,interactive){
       }
     }
   }
+  if(!cup&&typeof fmPostMatchUpdate==='function')fmPostMatchUpdate(a,b,sides,meta)
   if(!cup&&typeof v30RecordLeagueMatch==='function')v30RecordLeagueMatch(a,b,sides,events,meta)
   return [sides[0].score,sides[1].score,names]
 }
