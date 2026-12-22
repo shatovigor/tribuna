@@ -30,10 +30,36 @@ function adjustClubRelation(a,b,delta){
   let k=v25RelKey(a,b)
   s.clubRelations[k]=clip((s.clubRelations[k]||0)+delta,-100,100)
 }
-function v25FacilityLevel(id){return clip(s?.facilities?.[id]||1,1,5)}
-function v25FacilityUpkeep(){
-  if(!s?.facilities)return 0
-  return Math.round(V25_FACILITIES.reduce((acc,f)=>acc+Math.max(0,(s.facilities[f.id]||1)-1)*f.upkeep,0)*100)/100
+const DEFAULT_MP_SETTINGS={
+  maxPlayers:10,
+  turnConfirmMode:'all',
+  turnTimer:0,
+  pausePermission:'any',
+  autoStopH2H:true,
+  humanTransfers:'allow',
+  holdingLimit:0,
+  allowMidSeasonJoin:true,
+  requireCode:true,
+  notifyTurnReady:true,
+  notifyTransfer:true,
+  notifyH2H:true
+}
+
+function ensureMpSettings(){
+  if(!s)return {...DEFAULT_MP_SETTINGS}
+  if(!s.mpSettings||typeof s.mpSettings!=='object')s.mpSettings={...DEFAULT_MP_SETTINGS}
+  for(const [k,def] of Object.entries(DEFAULT_MP_SETTINGS)){
+    if(s.mpSettings[k]===undefined)s.mpSettings[k]=def
+  }
+  s.mpSettings.maxPlayers=clip(Number(s.mpSettings.maxPlayers)||10,2,10)
+  return s.mpSettings
+}
+
+function v25FacilityLevel(id,clubId=s?.id){
+  if(clubId===s?.id)return clip(s?.facilities?.[id]||1,1,5)
+  const tier=tierOfLeague(league(clubId))
+  const pw=power(team(clubId))
+  return clip(Math.round((pw-56)/9)-(tier-1),1,5)
 }
 function tierOfLeague(l){
   if(typeof PYRAMIDS==='undefined')return 1
@@ -43,10 +69,146 @@ function tierOfLeague(l){
   }
   return 1
 }
-function tvRightsByTier(clubId){
+function parentTopLeague(l){
+  if(typeof PYRAMIDS!=='undefined'){
+    for(const pyr of PYRAMIDS){
+      if(pyr.tiers.includes(l))return pyr.tiers[0]
+    }
+  }
+  return l
+}
+function leaguePrestige(l){
+  const top=parentTopLeague(l),tier=tierOfLeague(l)
+  const topScore=top===1?38:top===2?36:top===3||top===4?35:top===5?32:top===6?28:top===0||top===7?27:top===8||top===9||top===10||top===11?25:top===14||top===15||top===18?23:22
+  return Math.round(tier===1?topScore:tier===2?topScore*0.52:topScore*0.28)
+}
+function clubEuroStatus(clubId){
+  if(!s?.cups)return null
+  for(const id of ['ucl','uel','uecl']){
+    const c=s.cups.find(x=>x.id===id)
+    if(c&&c.participants?.includes(clubId))return id
+  }
+  return null
+}
+function clubReputationBreakdown(clubId=s?.id){
+  const c=team(clubId)
+  if(!c)return {total:30,league:15,squad:10,form:0,euro:0,facilities:0,tier:1,euroCup:null}
   const l=league(clubId),tier=tierOfLeague(l)
-  const topBase=l===1?0.85:l===2||l===3||l===4?0.68:l===5?0.55:l===0?0.48:l===6||l===7?0.40:0.34
-  return Math.round((tier===1?topBase:tier===2?topBase*0.46:topBase*0.20)*100)/100
+  const lgScore=leaguePrestige(l)
+  const pw=power(c)
+  const sqScore=Math.round(clip((pw-52)*0.95,0,36))
+  // Form & League rank
+  const tbl=table(l)
+  const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
+  const rankBonus=tbl.length>1?Math.round((1-(pos-1)/(tbl.length-1))*6)-2:0
+  const recent=(c.form||[]).slice(-5)
+  const formPts=recent.reduce((a,r)=>a+(r==='В'||r===1?1:r==='Н'||r===0?0:-0.7),0)
+  const formScore=Math.round(clip(rankBonus+formPts*0.8,-4,10))
+  // Euro & Trophies
+  const ec=clubEuroStatus(clubId)
+  const ecBonus=ec==='ucl'?6:ec==='uel'?3:ec==='uecl'?1.5:0
+  const coefBonus=clip((s?.euroCoef?.[clubId]||0)*0.12,0,4)
+  const trophyBonus=clubId===s?.id?clip((s.trophies?.length||0)*1.5,0,4):0
+  const euroScore=Math.round(clip(ecBonus+coefBonus+trophyBonus,0,12))
+  // Facilities
+  const avgFac=V25_FACILITIES.reduce((a,f)=>a+(v25FacilityLevel(f.id,clubId)-1),0)/V25_FACILITIES.length
+  const facScore=Math.round(clip(avgFac*1.5,0,6))
+  const total=clip(lgScore+sqScore+formScore+euroScore+facScore,5,99)
+  return {total,league:lgScore,squad:sqScore,form:formScore,euro:euroScore,facilities:facScore,tier,euroCup:ec,pos,power:pw}
+}
+function clubReputation(clubId=s?.id){
+  return clubReputationBreakdown(clubId).total
+}
+function facilityUpgradeCost(id,clubId=s?.id){
+  const def=V25_FACILITIES.find(x=>x.id===id)
+  if(!def)return 3
+  const cur=v25FacilityLevel(id,clubId)
+  const tier=tierOfLeague(league(clubId))
+  const tierScale=tier===1?1.0:tier===2?0.55:0.30
+  return Math.round(def.baseCost*cur*(1+(cur-1)*0.35)*tierScale*10)/10
+}
+function v25FacilityUpkeep(clubId=s?.id){
+  if(!s?.facilities)return 0
+  const tier=tierOfLeague(league(clubId))
+  const tierScale=tier===1?1.0:tier===2?0.60:0.35
+  return Math.round(V25_FACILITIES.reduce((acc,f)=>acc+Math.max(0,(s.facilities[f.id]||1)-1)*f.upkeep*tierScale,0)*100)/100
+}
+function tvRightsByTier(clubId=s?.id){
+  const l=league(clubId),top=parentTopLeague(l),tier=tierOfLeague(l)
+  const topBase=top===1?1.05:top===2||top===3||top===4?0.80:top===5?0.64:top===0?0.52:top===6||top===7?0.44:0.36
+  const tierBase=tier===1?topBase:tier===2?topBase*0.38:topBase*0.14
+  const rep=clubReputation(clubId)
+  const tbl=table(l)
+  const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
+  const rankMult=tbl.length>1?(1.22-((pos-1)/(tbl.length-1))*0.30):1.0
+  const repMult=0.80+rep/220
+  return Math.round(tierBase*rankMult*repMult*100)/100
+}
+function sponsorMerchIncome(clubId=s?.id){
+  const c=team(clubId)
+  if(!c)return 0.1
+  const rep=clubReputation(clubId)
+  const commLvl=v25FacilityLevel('comm',clubId)
+  const commMult=1+(commLvl-1)*0.15
+  const ec=clubEuroStatus(clubId)
+  const euroMult=ec==='ucl'?1.35:ec==='uel'?1.18:ec==='uecl'?1.10:1.0
+  const stars=c.players.filter(p=>p.r>=85).length
+  const base=(rep/100)*0.48+stars*0.045
+  return Math.round(base*commMult*euroMult*100)/100
+}
+function vipMatchdayBonus(clubId=s?.id){
+  const rep=clubReputation(clubId)
+  const vipLvl=v25FacilityLevel('vip',clubId)
+  const seats=clubId===s?.id?(s.seat||20):Math.round(12+rep*0.55)
+  const rate=clip(0.32+rep*0.0055,0.25,0.98)
+  return Math.round((seats/30)*rate*(vipLvl-1)*0.18*(0.65+rep/90)*100)/100
+}
+function estimatedRoundRevenue(clubId=s?.id){
+  const tv=tvRightsByTier(clubId)
+  const sm=sponsorMerchIncome(clubId)
+  const vip=vipMatchdayBonus(clubId)
+  const spObj=clubId===s?.id?SPONSORS.find(z=>z.id===s.sponsor):null
+  const sp=spObj?spObj.perRound:0
+  const dist=clubId===s?.id&&typeof districtEffects==='function'?districtEffects().income:0
+  return Math.round((tv+sm+vip+sp+dist)*100)/100
+}
+function scoutingReach(clubId=s?.id){
+  const scoutLvl=v25FacilityLevel('scout',clubId)
+  const rep=clubReputation(clubId)
+  const score=scoutLvl*18+rep*0.45
+  if(score>=95)return {label:'Мировой охват',tier:4,acc:'+20%'}
+  if(score>=70)return {label:'Европейский охват',tier:3,acc:'+12%'}
+  if(score>=45)return {label:'Национальный охват',tier:2,acc:'+6%'}
+  return {label:'Региональный охват',tier:1,acc:'база'}
+}
+function transferWillingness(p,targetClubId=s?.id){
+  const rep=clubReputation(targetClubId)
+  const ec=clubEuroStatus(targetClubId)
+  const euroBoost=ec==='ucl'?8:ec==='uel'?4:ec==='uecl'?2:0
+  const effRep=rep+euroBoost
+  const expectedRep=clip((p.r-50)*2.1,10,92)
+  const diff=effRep-expectedRep
+  // Prevent unrealistic 86+ superstars joining low-reputation lower-tier clubs
+  if(p.r>=86&&effRep<40){
+    return {willing:false,score:clip(Math.round(40+diff),5,38),wageMult:1.45,reason:'Игрок уровня '+p.r+' хочет выступать в более престижной лиге (нужна репутация ≥ 40, сейчас '+effRep+')'}
+  }
+  if(p.r>=80&&effRep<28){
+    return {willing:false,score:clip(Math.round(45+diff),10,42),wageMult:1.35,reason:'Недостаточная репутация клуба ('+effRep+') для игрока с рейтингом '+p.r}
+  }
+  const score=clip(Math.round(72+diff*0.85),25,99)
+  const wageMult=Math.round(clip(1.0-diff*0.005,0.85,1.35)*100)/100
+  const reason=score>=80?'Охотно перейдёт (высокая репутация клуба)':score>=55?'Готов к переговорам':'Потребует повышенную зарплату (×'+wageMult+')'
+  return {willing:true,score,wageMult,reason}
+}
+function creditTerms(clubId=s?.id){
+  const rep=clubReputation(clubId)
+  const ffp=ffpStatus()
+  const revBase=estimatedRoundRevenue(clubId)*30
+  const ffpMult=ffp.level==='ok'?1.0:ffp.level==='warn'?0.70:0.40
+  const maxLimit=Math.round(clip((8+rep*0.55+revBase*0.35)*ffpMult,5,80))
+  const ffpRatePen=ffp.level==='breach'?0.05:ffp.level==='warn'?0.02:0
+  const rate=Math.round(clip(0.145-rep*0.0009+ffpRatePen,0.04,0.18)*1000)/1000
+  return {maxLimit,rate,ratePct:Math.round(rate*1000)/10}
 }
 
 function ensureV25(){
@@ -99,13 +261,32 @@ function ensureV25(){
   if(!Array.isArray(s.holding.ownedClubs)||!s.holding.ownedClubs.length)s.holding.ownedClubs=[s.id]
   if(!s.holding.ownedClubs.includes(s.id))s.holding.ownedClubs.unshift(s.id)
   if(!s.holding.clubCash||typeof s.holding.clubCash!=='object')s.holding.clubCash={}
-  // 7. Multi-owner array (up to 10 human owners, slot 0 = Host, slots 1..9 = Guests; slot 1 synced with s.second)
+  // 7. Multi-owner array (deduplicated by slotId, slot 1 synced to s.second reference)
   if(!Array.isArray(s.owners))s.owners=[]
-  if(s.second&&!s.owners.some(o=>o&&o.slotId===1)){
-    s.second.slotId=1
-    s.owners.push(s.second)
+  const bySlot=new Map()
+  for(const o of s.owners){
+    if(!o||typeof o!=='object')continue
+    const sid=Number(o.slotId)||1
+    o.slotId=sid
+    if(!bySlot.has(sid))bySlot.set(sid,o)
   }
+  if(s.second){
+    const sid=Number(s.second.slotId)||1
+    s.second.slotId=sid
+    bySlot.set(sid,s.second)
+  }
+  s.owners=[...bySlot.values()].sort((a,b)=>a.slotId-b.slotId).slice(0,9)
+  if(!s.second&&s.owners.length)s.second=s.owners[0]
   if(!s.simControl||typeof s.simControl!=='object')s.simControl={paused:false,pausedBy:'',hostReady:false,h2hLock:null}
+  ensureMpSettings()
+  // Ensure every human-owned club's league is active
+  if(Array.isArray(s.activeLeagues)){
+    const humanClubIds=[s.id,...s.owners.map(o=>o.id),...(s.holding?.ownedClubs||[])]
+    for(const cid of humanClubIds){
+      const lg=league(cid)
+      if(lg>=0&&!s.activeLeagues.includes(lg))s.activeLeagues.push(lg)
+    }
+  }
   // 8. Ensure every player has career & valHistory arrays
   for(const c of s.clubs){
     for(const p of c.players){
@@ -119,38 +300,47 @@ function ensureV25(){
 // === PILLAR 5: PROMOTION & RELEGATION ===
 function applyPromotionsAndRelegations(){
   if(typeof PYRAMIDS==='undefined'||!Array.isArray(s.leagueOf))return []
-  let moves=[]
+  // Snapshot all league standings BEFORE mutating s.leagueOf to prevent double relegation/promotion in one season
+  const snapTables=new Map()
+  for(let li=0;li<L.length;li++)snapTables.set(li,table(li).map(c=>({i:c.i,name:c.name})))
+  const planned=[]
+  const movedSet=new Set()
   for(const pyr of PYRAMIDS){
     for(let ti=0;ti<pyr.tiers.length-1;ti++){
       let upperL=pyr.tiers[ti],lowerL=pyr.tiers[ti+1]
       if(!activeLeague(upperL)&&!activeLeague(lowerL))continue
-      let upTbl=table(upperL),loTbl=table(lowerL)
+      let upTbl=snapTables.get(upperL)||[],loTbl=snapTables.get(lowerL)||[]
       let cnt=Math.min(pyr.promo||2,Math.floor(upTbl.length/4),Math.floor(loTbl.length/4))
       if(cnt<1)continue
       let relegated=upTbl.slice(-cnt)
       let promoted=loTbl.slice(0,cnt)
       for(const c of relegated){
-        s.leagueOf[c.i]=lowerL
-        moves.push({type:'relegated',club:c.name,id:c.i,from:L[upperL],to:L[lowerL]})
+        if(!movedSet.has(c.i)){movedSet.add(c.i);planned.push({type:'relegated',club:c.name,id:c.i,fromL:upperL,toL:lowerL,from:L[upperL],to:L[lowerL]})}
       }
       for(const c of promoted){
-        s.leagueOf[c.i]=upperL
-        moves.push({type:'promoted',club:c.name,id:c.i,from:L[lowerL],to:L[upperL]})
+        if(!movedSet.has(c.i)){movedSet.add(c.i);planned.push({type:'promoted',club:c.name,id:c.i,fromL:lowerL,toL:upperL,from:L[lowerL],to:L[upperL]})}
       }
     }
   }
-  if(moves.length){
-    let myMove=moves.find(m=>m.id===s.id)
+  const humanIds=new Set([s.id,...(s.owners||[]).map(o=>o?.id),...(s.holding?.ownedClubs||[])])
+  for(const m of planned){
+    s.leagueOf[m.id]=m.toL
+    if(humanIds.has(m.id)&&Array.isArray(s.activeLeagues)&&!s.activeLeagues.includes(m.toL)){
+      s.activeLeagues.push(m.toL)
+      if(Array.isArray(s.draw)&&!s.draw[m.toL])s.draw[m.toL]=schedule(m.toL)
+    }
+  }
+  if(planned.length){
+    let myMove=planned.find(m=>m.id===s.id)
     if(myMove){
       note((myMove.type==='promoted'?'⬆ Повышение в классе! ':'⬇ Вылет из дивизиона: ')+myMove.club+' ('+myMove.from+' → '+myMove.to+')')
     }
-    let summary=moves.slice(0,8).map(m=>(m.type==='promoted'?'⬆ ':'⬇ ')+m.club+' → '+m.to).join('; ')
+    let summary=planned.slice(0,8).map(m=>(m.type==='promoted'?'⬆ ':'⬇ ')+m.club+' → '+m.to).join('; ')
     s.worldNews.unshift({w:s.week,text:'Итоги повышений и вылетов: '+summary})
   }
-  return moves
+  return planned
 }
 
-// === PILLAR 2 & 3: SEASON ARCHIVE, CAREERS, RETIREMENTS, REGENS ===
 function recordSeasonArchiveAndCareers(){
   if(!s)return
   // 1. Club Season Archive
@@ -223,9 +413,13 @@ function ffpStatus(){
   const hist=s.ffpHistory||[]
   const curNet=Math.round(sum((s.ledger||[]).map(x=>x[2]))*100)/100
   const total3y=Math.round((sum(hist.map(x=>x.net))+curNet)*100)/100
-  if(total3y<-35)return {level:'breach',label:'Риск санкций FFP',color:'red',total3y}
-  if(total3y<-18)return {level:'warn',label:'Предупреждение FFP',color:'gold',total3y}
-  return {level:'ok',label:'Соответствует FFP',color:'green',total3y}
+  const rnds=Math.max(20,rounds(s.id)||30)
+  const wagesSeason=(sum(mine().players.map(wage))+(s.staff?sum(s.staff.map(x=>x.wage)):0))*rnds
+  const estRev=Math.max(5,estimatedRoundRevenue(s.id)*rnds+(s.seat||20)*0.35)
+  const scr=Math.round(((wagesSeason+Math.max(0,s.spent||0)*0.35)/estRev)*100)
+  if(total3y<-35||scr>95)return {level:'breach',label:'Риск санкций FFP',color:'red',total3y,scr}
+  if(total3y<-18||scr>75)return {level:'warn',label:'Предупреждение FFP',color:'gold',total3y,scr}
+  return {level:'ok',label:'Соответствует FFP',color:'green',total3y,scr}
 }
 function setBudgetSplit(val){
   s.budgetSplit=clip(Number(val)||50,15,85)
@@ -237,12 +431,14 @@ function setBudgetSplit(val){
 }
 function takeCredit(amount){
   const a=Number(amount)||10
-  if((s.credit?.debt||0)+a>45)return toast('Максимальный кредитный лимит — 45 млн €')
-  s.credit??={debt:0,rate:0.08,payment:0}
-  s.credit.debt=Math.round((s.credit.debt+a*(1+s.credit.rate))*100)/100
+  const terms=creditTerms(s.id)
+  if((s.credit?.debt||0)+a>terms.maxLimit)return toast('Максимальный кредитный лимит для вашего клуба — '+fmt(terms.maxLimit))
+  s.credit??={debt:0,rate:terms.rate,payment:0}
+  s.credit.rate=terms.rate
+  s.credit.debt=Math.round((s.credit.debt+a*(1+terms.rate))*100)/100
   s.credit.payment=Math.round((s.credit.debt/18)*100)/100
-  money(a,'Банковский кредит (под 8%)')
-  note('Финансы • Оформлена кредитная линия +'+fmt(a)+' (к возврату '+fmt(s.credit.debt)+').')
+  money(a,'Банковский кредит (под '+terms.ratePct+'%)')
+  note('Финансы • Оформлена кредитная линия +'+fmt(a)+' под '+terms.ratePct+'% (к возврату '+fmt(s.credit.debt)+').')
   render()
 }
 function repayCredit(amount){
@@ -259,7 +455,7 @@ function upgradeFacility(id){
   const def=V25_FACILITIES.find(x=>x.id===id);if(!def)return
   const cur=v25FacilityLevel(id)
   if(cur>=5)return toast(def.name+' уже на максимальном 5-м уровне')
-  const costUpgrade=Math.round(def.baseCost*cur*10)/10
+  const costUpgrade=facilityUpgradeCost(id,s.id)
   if(s.cash<costUpgrade)return toast('Нужно '+fmt(costUpgrade)+' для улучшения')
   money(-costUpgrade,'Инфраструктура • '+def.name+' (ур. '+(cur+1)+')')
   s.facilities[id]=cur+1
@@ -271,6 +467,10 @@ function tickFinancesV25(){
   if(!s)return
   const upk=v25FacilityUpkeep()
   if(upk>0)money(-upk,'Содержание инфраструктуры клуба')
+  const sm=sponsorMerchIncome(s.id)
+  if(sm>0)money(sm,'Коммерция и мерч (репутация '+clubReputation(s.id)+')')
+  const vip=vipMatchdayBonus(s.id)
+  if(vip>0)money(vip,'VIP-ложи и матчдэй')
   if(s.credit&&s.credit.debt>0){
     const pay=Math.min(s.credit.debt,s.credit.payment||0.5)
     s.credit.debt=Math.round((s.credit.debt-pay)*100)/100
@@ -280,35 +480,54 @@ function tickFinancesV25(){
 }
 function v25FinanceExtras(){
   const ffp=ffpStatus()
+  const repB=clubReputationBreakdown(s.id)
   const tv=tvRightsByTier(s.id)
-  const commMult=1+((v25FacilityLevel('comm')-1)*0.12)
-  const vipInc=Math.round((v25FacilityLevel('vip')-1)*0.18*100)/100
+  const sm=sponsorMerchIncome(s.id)
+  const vipInc=vipMatchdayBonus(s.id)
+  const terms=creditTerms(s.id)
+  const reach=scoutingReach(s.id)
   const split=s.budgetSplit??50
+  const tierScale=repB.tier===1?1.0:repB.tier===2?0.60:0.35
   const facRows=V25_FACILITIES.map(f=>{
     const lvl=v25FacilityLevel(f.id)
-    const nextCost=Math.round(f.baseCost*lvl*10)/10
+    const nextCost=facilityUpgradeCost(f.id,s.id)
+    const upk=Math.round(Math.max(0,lvl-1)*f.upkeep*tierScale*100)/100
     return row(
-      '<b>'+f.name+'</b> <span class="badge-acad">Ур. '+lvl+'/5</span><small>'+f.desc+' • содержание '+fmt(Math.max(0,lvl-1)*f.upkeep)+'/тур</small>',
+      '<b>'+f.name+'</b> <span class="badge-acad">Ур. '+lvl+'/5</span><small>'+f.desc+' • содержание '+fmt(upk)+'/тур</small>',
       lvl>=5?btn('Макс.','',true):btn('Улучшить • '+fmt(nextCost),"upgradeFacility('"+f.id+"')",s.cash<nextCost)
     )
   }).join('')
-  return grid(
+  const repCard=box('Репутация клуба и цепочка факторов ('+repB.total+' / 100)',
+    '<div class="bar" style="margin:0 0 12px"><div style="width:'+repB.total+'%"></div></div>'+
+    row('Престиж лиги и дивизиона (Ур. '+repB.tier+')','<b>+'+repB.league+'</b>')+
+    row('Сила состава ('+Math.round(repB.power)+')','<b>+'+repB.squad+'</b>')+
+    row('Текущая форма и место (#'+repB.pos+')','<b>'+(repB.form>=0?'+':'')+repB.form+'</b>')+
+    row('Еврокубки и трофеи'+(repB.euroCup?' ('+repB.euroCup.toUpperCase()+')':''),'<b>+'+repB.euro+'</b>')+
+    row('Инфраструктура клуба','<b>+'+repB.facilities+'</b>')+
+    row('Охват скаутской сети','<b>'+reach.label+'</b> ('+reach.acc+')')+
+    '<small>Репутация напрямую определяет ТВ-права, спонсоров/мерч, VIP-доход, ставку и лимит кредита, а также готовность звёзд переходить в ваш клуб.</small>'
+  )
+  return repCard+grid(
     box('Финансовый баланс, FFP и Кредит',
-      row('Статус FFP (3 сезона)','<b class="'+ffp.color+'">'+ffp.label+' ('+(ffp.total3y>=0?'+':'')+fmt(ffp.total3y)+')</b>')+
-      row('ТВ-права дивизиона (Тир '+tierOfLeague(league(s.id))+')','<span class="green">+'+fmt(tv)+'/тур</span>')+
-      row('Коммерческий множитель (Отдел ур. '+v25FacilityLevel('comm')+')','<b>×'+commMult.toFixed(2)+'</b>')+
-      row('VIP-ложи и мерч (ур. '+v25FacilityLevel('vip')+')','<span class="green">+'+fmt(vipInc)+'/домашний тур</span>')+
-      row('Банковский долг',s.credit?.debt>0?'<span class="red">'+fmt(s.credit.debt)+' ('+fmt(s.credit.payment)+'/тур)</span>':'<span class="green">Нет долга</span>')+
-      '<div style="margin:10px 0"><label>Распределение бюджета: Трансферы '+split+'% ↔ Зарплаты '+(100-split)+'%</label>'+
-      '<input type="range" min="15" max="85" value="'+split+'" onchange="setBudgetSplit(this.value)" style="width:100%">'+
-      '<small>Лимит трансферов: '+fmt(s.limit)+' • Потолок зарплаты: '+fmt(s.cap)+'/тур</small></div>'+
-      '<div class="row wrap">'+btn('Кредит +10 млн €','takeCredit(10)',(s.credit?.debt||0)>35)+btn('Погасить 5 млн €','repayCredit(5)',!(s.credit?.debt>0)||s.cash<5)+btn('Погасить всё','repayCredit()',!(s.credit?.debt>0)||s.cash<(s.credit?.debt||0))+'</div>'
+      row('Статус FFP (3 сезона / SCR)','<b class="'+ffp.color+'">'+ffp.label+' ('+(ffp.total3y>=0?'+':'')+fmt(ffp.total3y)+' · SCR '+ffp.scr+'%)</b>')+
+      row('ТВ-права (лига + место + репутация)','<span class="green">+'+fmt(tv)+'/тур</span>')+
+      row('Коммерция и мерч (реп. + звёзды + комм.)','<span class="green">+'+fmt(sm)+'/тур</span>')+
+      row('VIP-доход стадиона (Ур. '+v25FacilityLevel('vip')+'/5)','<span class="green">+'+fmt(vipInc)+'/тур</span>')+
+      row('Лимит и ставка банка','<b>до '+fmt(terms.maxLimit)+' под '+terms.ratePct+'%</b>')+
+      row('Кредитный долг','<b class="'+(s.credit?.debt>0?'red':'green')+'">'+fmt(s.credit?.debt||0)+'</b>'+(s.credit?.payment?' <small>('+fmt(s.credit.payment)+'/тур)</small>':''))+
+      '<div class="row wrap" style="margin:8px 0">'+
+        btn('Кредит +5 млн','takeCredit(5)',(s.credit?.debt||0)+5>terms.maxLimit)+
+        btn('Кредит +15 млн','takeCredit(15)',(s.credit?.debt||0)+15>terms.maxLimit)+
+        btn('Погасить 5 млн','repayCredit(5)',!(s.credit?.debt>0)||s.cash<5)+
+        btn('Погасить всё','repayCredit(999)',!(s.credit?.debt>0)||s.cash<(s.credit?.debt||0))+
+      '</div>'+
+      '<div class="line"><label>Распределение бюджета: Трансферы ('+split+'%) ↔ Зарплаты ('+(100-split)+'%)</label>'+
+      '<input type="range" min="15" max="85" value="'+split+'" style="width:100%" onchange="setBudgetSplit(this.value)">'+
+      '<small>Лимит трансферов: <b>'+fmt(s.limit)+'</b> • Потолок зарплат: <b>'+fmt(s.cap)+'/тур</b></small></div>'
     ),
-    box('Инфраструктура и возможности клуба (Ур. 1–5)',facRows)
+    box('Инфраструктура клуба (Уровни 1–5 · цены по дивизиону)',facRows)
   )
 }
-
-// === PILLAR 4: CLUB-TO-CLUB TRANSFERS, INCOMING OFFERS, SWAPS, LOANS, RELEASE CLAUSES ===
 function isTransferWindowOpen(){
   const rds=rounds(s.id)
   return s.week<=4||(s.week>=Math.floor(rds/2)-2&&s.week<=Math.floor(rds/2)+2)
@@ -470,15 +689,22 @@ function incomingOffersPanel(){
 
 // === PILLAR 9: MULTI-CLUB OWNERSHIP HOLDING ===
 function clubValuation(clubId){
-  const c=team(clubId);if(!c)return 10
-  const sqVal=sum(c.players.map(price))*0.35
+  const c=team(clubId)
+  if(!c)return 50
   const tier=tierOfLeague(league(clubId))
-  const tierMult=tier===1?1.35:tier===2?0.72:0.38
-  return Math.max(2.5,Math.round((sqVal*tierMult+Math.max(1,(rates[clubId]-52)*0.4))*10)/10)
+  const rep=clubReputation(clubId)
+  const squadVal=sum(c.players.map(price))
+  const facVal=V25_FACILITIES.reduce((a,f)=>a+v25FacilityLevel(f.id,clubId)*1.2,0)*(tier===1?1.0:tier===2?0.55:0.30)
+  const tierMult=tier===1?1.15:tier===2?0.72:0.42
+  const repMult=0.65+rep/110
+  const debtAdj=clubId===s?.id?Math.max(0.75,1-((s.credit?.debt||0)/120)):1.0
+  return Math.max(3,Math.round((squadVal*tierMult*repMult+facVal)*debtAdj*10)/10)
 }
 function buyClubForHolding(clubId){
   const c=team(clubId);if(!c)return
   if(s.holding.ownedClubs.includes(clubId))return toast('Этот клуб уже входит в ваш холдинг')
+  const hLim=ensureMpSettings().holdingLimit||0
+  if(hLim>0&&s.holding.ownedClubs.length>=hLim)return toast('Лимит холдинга по настройкам сети: максимум '+hLim+' клуб(ов)')
   if(typeof getAllHumanOwners==='function'&&getAllHumanOwners().some(o=>o.id===clubId))return toast('Этот клуб принадлежит другому игроку')
   const val=clubValuation(clubId)
   const totalAvail=s.wallet+Math.max(0,s.cash-2)
@@ -588,8 +814,17 @@ function buildCalendarEvents(){
     if(w>0&&w%3===2){
       events.push({w:w+1,date:dateLbl,cat:'cup',badge:'Кубок',color:'#eab308',title:'Раунд национальных кубков',sub:'Игры на выбывание с участием всех дивизионов пирамиды'})
     }
-    if(w>0&&w%3===1){
-      events.push({w:w+1,date:dateLbl,cat:'cup',badge:'Еврокубки',color:'#60a5fa',title:'Тур Лиги чемпионов / Еврокубков',sub:'Международные клубные турниры'})
+    const roundNum=w+1
+    if(roundNum===1){
+      events.push({w:1,date:dateLbl,cat:'important',badge:'Жеребьёвка',color:'#38bdf8',title:'Жеребьёвка общего этапа УЕФА (36 клубов) и лиг',sub:'ЛЧ (8 туров), ЛЕ (8 туров), ЛК (6 туров) — единая таблица'})
+    }
+    if(roundNum>=2&&roundNum%2===0&&roundNum<=34){
+      const stIdx=roundNum/2
+      const euroStage=stIdx<=8?('Общий этап УЕФА · Тур '+stIdx+'/8'):stIdx<=10?('Стыковые матчи 1/16 · матч '+(stIdx-8)):stIdx<=12?('1/8 финала УЕФА · матч '+(stIdx-10)):stIdx<=14?('1/4 финала УЕФА · матч '+(stIdx-12)):stIdx<=16?('1/2 финала УЕФА · матч '+(stIdx-14)):'Финал еврокубков УЕФА'
+      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'УЕФА',color:'#60a5fa',title:euroStage,sub:'Единая таблица на 36 клубов и плей-офф (ЛЧ / ЛЕ / ЛК)'})
+    }
+    if([3,7,11,15,19,23,27,31,35].includes(roundNum)){
+      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'Кубки',color:'#c084fc',title:'Окно кубков стран и сборных',sub:'Кубок страны, Клубный мир и турниры сборных (с РФ)'})
     }
   }
   return events.filter(e=>calFilter==='all'||e.cat===calFilter)

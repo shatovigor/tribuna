@@ -179,24 +179,28 @@ const coaches=[['Клубный тренер',0,0],['Специалист по �
 let s,page=0,filter='',position='',view=0,timer
 function init(id){
 s={id,trophies:[],strategy:0,limit:30,wallet:80,cap:2,mode:0,autoLive:true,year:2024,cash:(rates[id]-59)*1.7,fan:70,seat:20+(rates[id]-64),ticket:24,academy:0,coach:0,log:[],past:[],clubs:db.map(([name,players],i)=>({i,name,players:players.map(([n,p,m,g,rate],k)=>({n,p,m,g,r:rate??clip(Math.round(rates[i]-11+12*m/((i<16?30:i<20?34:38)*90)+Math.min(8,g*.45)),48,96),age:i===19?startAges[k]:undefined,uid:i*100+k}))}))}
-ensureV2();season();page=0;view=league(id);filter='';position=''
+ensureV2();season();initCups();page=0;view=league(id);filter='';position=''
 }
 const team=i=>s.clubs[i],mine=()=>team(s.id),teams=l=>s.clubs.filter(c=>league(c.i)==l),best=c=>[...c.players].sort((a,b)=>b.r-a.r),power=c=>sum(best(c).slice(0,11).map(p=>p.r))/11+(c.i===s.id?coaches[s.coach][1]:0),price=p=>Math.round(35*Math.pow(1.132,p.r-60))/100,wage=p=>.005+price(p)*.004
 function schedule(l){
-  let a=teams(l).map(c=>c.i),out=[];if(a.length%2)a.push(-1)
+  let a=teams(l).map(c=>c.i)
+  for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+  let out=[];if(a.length%2)a.push(-1)
   let n=a.length
+  const baseFlip=Math.random()<0.5
   for(let k=0;k<n-1;k++){
     let r=[]
     for(let j=0;j<n/2;j++){
       let u=a[j],v=a[n-1-j]
       if(u===-1||v===-1)continue
-      let flip=j===0?(k%2===1):((j%2)===1)
+      let flip=(j===0?(k%2===1):((j%2)===1))^baseFlip
       r.push(flip?[v,u]:[u,v])
     }
     out.push(r)
     a.splice(1,0,a.pop())
   }
-  return out.concat(out.map(r=>r.map(([u,v])=>[v,u])))
+  const secondHalf=out.map(r=>r.map(([u,v])=>[v,u]))
+  return Math.random()<0.5?out.concat(secondHalf):secondHalf.concat(out)
 }
 function season(){
 Object.assign(s,{week:0,plan:null,bonus:0,spent:0,draw:L.map((_,i)=>schedule(i)),sponsor:0,ledger:[],cups:[],done:false,goal:teams(league(s.id)).filter(c=>power(c)>power(mine())).length+1})
@@ -769,7 +773,7 @@ function match(a,b,cup=false,meta=null){
     }
     if(m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
     let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
-    let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12)
+    let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0);let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
     let i=Math.random()<possProb?0:1
     let side=sides[i],opp=sides[1-i],style=side.plan.style,against=opp.plan.style
@@ -917,9 +921,9 @@ function match(a,b,cup=false,meta=null){
       recordPlayerMatch(t.p,mins,t,r,lg,cup)
     }
     if(!cup){
-      let recBonus=(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1):0)
+      let medFac=(c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('med')-1):0);let recBonus=(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1)+medFac*1.4:0)
       for(let p of c.players){
-        if(p.inj>0&&!(o.played.get(p)>0))p.inj=Math.max(0,p.inj-1)
+        if(p.inj>0&&!(o.played.get(p)>0))p.inj=Math.max(0,p.inj-(medFac>=3&&Math.random()<0.4?2:1))
         let mins=o.played.get(p)||0
         p.fit=clip(fresh(p)+16+recBonus-mins*(p.p==='в'?.085:o.plan.style==='press'?.28:.195),46,100)
       }
@@ -1033,6 +1037,7 @@ function recordCupStat(cup,scorer,isAssist=false){
 
 function* stepCupRound(cup,weekLabel){
   if(cup.done||cup.active.length<=1){cup.done=true;return false}
+  if(cup.format==='uefa_league')return yield* stepEuroCup(cup,weekLabel)
   if(cup.groups&&cup.stages.length<10)return yield* champions(cup,weekLabel)
   let active=cup.active
   let count=Math.min(active.length/2,active.length-2**Math.floor(Math.log2(active.length)))||active.length/2
@@ -1119,28 +1124,73 @@ function seedClubsByLeague(ls,start,n){
   return out
 }
 
+function buildEuroQualifiers(){
+  const queues=euro.map(l=>({l,clubs:seedClubsByLeague([l],0,12)}))
+  const used=new Set()
+  const takeFrom=(lg,count,out)=>{
+    const q=queues.find(x=>x.l===lg)
+    if(!q)return
+    while(count>0&&q.clubs.length&&out.length<36){
+      const id=q.clubs.shift()
+      if(!used.has(id)){used.add(id);out.push(id);count--}
+    }
+  }
+  const fillTo36=(out)=>{
+    // Fill remaining slots by strongest available clubs from European leagues
+    const rest=[]
+    for(const q of queues){
+      for(const id of q.clubs)if(!used.has(id))rest.push(id)
+    }
+    rest.sort((a,b)=>power(team(b))-power(team(a)))
+    for(const id of rest){
+      if(out.length>=36)break
+      if(!used.has(id)){used.add(id);out.push(id)}
+    }
+  }
+  const uclList=[]
+  // Title holders (UCL & UEL winners) enter UCL automatically
+  for(const holderId of [s.euroHolders?.ucl,s.euroHolders?.uel]){
+    if(typeof holderId==='number'&&team(holderId)&&!used.has(holderId)&&uclList.length<36){
+      used.add(holderId);uclList.push(holderId)
+    }
+  }
+  // Realistic UEFA allocation across European top tiers (sum ~34, then fill to 36)
+  const uclQuotas=[[1,5],[2,4],[3,4],[4,4],[5,4],[0,3],[6,2],[7,2],[8,2],[9,2],[14,1],[15,1],[18,1]]
+  for(const [lg,cnt] of uclQuotas)takeFrom(lg,cnt,uclList)
+  fillTo36(uclList)
+
+  const uelList=[]
+  if(typeof s.euroHolders?.uecl==='number'&&team(s.euroHolders.uecl)&&!used.has(s.euroHolders.uecl)){
+    used.add(s.euroHolders.uecl);uelList.push(s.euroHolders.uecl)
+  }
+  const uelQuotas=[[1,3],[2,3],[3,3],[4,3],[5,3],[0,3],[6,3],[7,3],[8,2],[9,2],[14,2],[15,2],[18,2]]
+  for(const [lg,cnt] of uelQuotas)takeFrom(lg,cnt,uelList)
+  fillTo36(uelList)
+
+  const ueclList=[]
+  const ueclQuotas=[[1,2],[2,2],[3,2],[4,2],[5,2],[0,3],[6,3],[7,3],[8,3],[9,3],[14,3],[15,3],[18,3]]
+  for(const [lg,cnt] of ueclQuotas)takeFrom(lg,cnt,ueclList)
+  fillTo36(ueclList)
+  return {uclList,uelList,ueclList}
+}
+
 function initCups(){
   if(!s)return
   let myL=league(s.id)
-  const entries=euro.map(l=>seedClubsByLeague([l],0,6))
-  const uclList=entries.map(p=>p.shift())
-  const additional=entries.slice().sort((a,b)=>power(team(b[0]))-power(team(a[0])))
-  for(const row of additional.slice(0,16-uclList.length))uclList.push(row.shift())
-  const uelList=entries.map(p=>p.shift())
-  for(const row of additional.slice(0,16-uelList.length))uelList.push(row.shift())
-  const ueclList=entries.map(p=>p.shift())
-  for(const row of additional.slice(0,16-ueclList.length))ueclList.push(row.shift())
+  const {uclList,uelList,ueclList}=buildEuroQualifiers()
+  const domParticipants=(()=>{
+    const pyr=typeof PYRAMIDS!=='undefined'?PYRAMIDS.find(p=>p.tiers.includes(myL)):null
+    if(!pyr)return teams(myL).map(c=>c.i)
+    const all=pyr.tiers.flatMap(t=>teams(t).map(c=>c.i))
+    return [s.id,...shuffle(all.filter(id=>id!==s.id))].slice(0,32)
+  })()
+  const domTitle='Кубок страны • '+((typeof PYRAMIDS!=='undefined'&&PYRAMIDS.find(p=>p.tiers.includes(myL)))?.country||L[myL])
+  const domCup=createBracket('dom_'+myL,domTitle,'domestic',domParticipants,false,3)
   let list=[
-    createBracket('dom_'+myL,'Кубок страны • '+((typeof PYRAMIDS!=='undefined'&&PYRAMIDS.find(p=>p.tiers.includes(myL)))?.country||L[myL]),'domestic',(()=>{
-      const pyr=typeof PYRAMIDS!=='undefined'?PYRAMIDS.find(p=>p.tiers.includes(myL)):null
-      if(!pyr)return teams(myL).map(c=>c.i)
-      const all=pyr.tiers.flatMap(t=>teams(t).map(c=>c.i))
-      const pick32=[s.id,...all.filter(id=>id!==s.id)].slice(0,32)
-      return pick32
-    })(),false,3),
-    createBracket('ucl','Лига чемпионов УЕФА','euro',uclList.slice(0,16),false,2),
-    createBracket('uel','Лига Европы УЕФА','euro',uelList.slice(0,16),false,3),
-    createBracket('uecl','Лига конференций УЕФА','euro',ueclList.slice(0,16),false,7),
+    domCup,
+    createBracket('ucl','Лига чемпионов УЕФА','euro',uclList,false,2),
+    createBracket('uel','Лига Европы УЕФА','euro',uelList,false,2),
+    createBracket('uecl','Лига конференций УЕФА','euro',ueclList,false,2),
     createBracket('lib','Кубок Либертадорес','world',[...seedClubsByLeague([10,11],0,4),...guests[1]].slice(0,16),false,7),
     createBracket('afc','Лига чемпионов АФК','world',[...seedClubsByLeague([13,16,17],0,3),...guests[3]].slice(0,16),false,7),
     createBracket('concacaf','Кубок чемпионов КОНКАКАФ','world',[...seedClubsByLeague([12,19],0,4),...guests[2]].slice(0,8),false,11),
@@ -1150,11 +1200,15 @@ function initCups(){
     createBracket('copa','Кубок Америки','national',nationEvents[1][1].split(','),true,11),
     createBracket('worldcup','Чемпионат мира (с РФ)','national',nationEvents.flatMap(x=>x[1].split(',')).slice(0,32),true,15),
   ]
-  // Also add domestic cups for top 4 major leagues for world richness
   for(let l of [0,1,2,3,4]){
     if(l!==myL&&activeLeague(l))list.push(createBracket('dom_'+l,'Кубок страны • '+L[l],'domestic',teams(l).map(c=>c.i),false,7))
   }
-  seedGroups(list.find(c=>c.id==='ucl'))
+  seedEuroLeaguePhase(list.find(c=>c.id==='ucl'),8)
+  seedEuroLeaguePhase(list.find(c=>c.id==='uel'),8)
+  seedEuroLeaguePhase(list.find(c=>c.id==='uecl'),6)
+  if(Array.isArray(s.worldNews)){
+    s.worldNews.unshift({w:s.week||0,text:'Жеребьёвка '+domTitle+' (сезон '+s.year+'/'+(s.year+1)+'): '+domCup.participants.length+' клубов, старт в туре 3.',cat:'intl'})
+  }
   s.cups=list
   s.cupWindowDone=0
   if(!Array.isArray(s.cupLog))s.cupLog=[]
@@ -1164,10 +1218,13 @@ function initCups(){
 
 function* advanceCupsWindow(week){
   if(!s||!Array.isArray(s.cups)||!s.cups.length)initCups()
-  const cl=s.cups.find(c=>c.id==='ucl')
-  if(cl?.groups&&!cl.done&&week%2===0&&cl.lastWindow!==week){
-    cl.lastWindow=week
-    yield* stepCupRound(cl,week)
+  if(week%2===0){
+    for(const ec of s.cups){
+      if((ec.format==='uefa_league'||ec.groups)&&!ec.done&&ec.lastWindow!==week&&week>=ec.startWeek){
+        ec.lastWindow=week
+        yield* stepCupRound(ec,week)
+      }
+    }
   }
   const windows=[3,7,11,15,19,23,27,31,35]
   if(!windows.includes(week))return
@@ -1175,7 +1232,7 @@ function* advanceCupsWindow(week){
   s.cupWindowDone=week
   let played=0
   for(let c of s.cups){
-    if(!c.groups&&!c.done&&week>=c.startWeek){
+    if(c.format!=='uefa_league'&&!c.groups&&!c.done&&week>=c.startWeek){
       if(yield* stepCupRound(c,week))played++
     }
   }
@@ -1211,7 +1268,7 @@ function* finishSeason(){
   s.qualification=tables.map((t,i)=>activeLeague(i)?t.map(c=>c.i):null)
   if(r===1)s.trophies.push([s.year,L[l]])
   // Finish all remaining stages of all active cups
-  for(let guard=0;guard<16;guard++){
+  for(let guard=0;guard<24;guard++){
     let any=false
     for(let c of s.cups){
       if(!c.done){yield* stepCupRound(c,s.week);any=true}
@@ -1292,7 +1349,7 @@ function cups(){
   }
 
   let info=box('Международный календарь и статистика турниров',
-    '<p class="mini">Лига чемпионов проходит каждые два тура. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
+    '<p class="mini">Еврокубки УЕФА (ЛЧ, ЛЕ, ЛК — действующий формат: единая таблица на 36 клубов, 8/6 туров + стыки 1/16 и плей-офф) проходят по чётным турам. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
   )
   return info+userCupHtml+grid(box('Турниры ('+filtered.length+')','<div class="build-list">'+listHtml+'</div>'),detailHtml)
 }
@@ -1300,7 +1357,7 @@ function cups(){
 function fixture(){return s.draw[league(s.id)][s.week]?.find(p=>p.slice(0,2).includes(s.id))}
 const cost=()=>sum(mine().players.map(wage))+(s.staff?sum(s.staff.map(x=>x.wage)):0)+coaches[s.coach][2]+.12+s.seat*.005+(typeof districtEffects==='function'?districtEffects().maint:0)+(typeof v25FacilityUpkeep==='function'?v25FacilityUpkeep():0)
 function* playRound(){
-if(s.done){s.year++;seasonProgression();season();page=0;render();if(session24)openRoom(false);return}
+if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();if(session24)openRoom(false);return}
 const secondMatch=s.second?otherPair():null;prepareSecond();const gateInfo=fixture()?interest(fixture()[0],fixture()[1]):null;applyLoad();let l=league(s.id),w=s.week,pair=fixture(),home=pair?.[0]===s.id
 for(let j=0;j<L.length;j++){if(!activeLeague(j))continue;
 let end=Math.floor((w+1)*s.draw[j].length/rounds(s.id))
@@ -1313,7 +1370,7 @@ if(typeof tickTransferMarketV25==='function')tickTransferMarketV25()
 if(!pair){note('Свободный тур • восстановление');for(let p of mine().players)p.fit=100;if(s.week===rounds(s.id))yield* finishSeason();render();return}
 let [a,b,x,y,names]=pair,result=Math.sign((x-y)*(home?1:-1))
 let effD=districtEffects(),commMult=1+((s.staff?.find(x=>x.id==='comm')?.lvl||1)-1)*0.1;let crowd=gateInfo.crowd;s.last.crowd=crowd;s.last.heat=gateInfo.heat;recordMeeting(a,b,x,y)
-let spObj=SPONSORS.find(z=>z.id===s.sponsor);let spPay=(spObj?spObj.perRound:0)+(spObj&&spObj.rule==='attack'&&home?(x*0.12):0);money((.42+(league(s.id)===1?.33:.12)+spPay)*commMult,'ТВ и спонсор');if(effD.income>0)money(effD.income*commMult,'Доход клубного квартала')
+let spObj=SPONSORS.find(z=>z.id===s.sponsor);let spPay=(spObj?spObj.perRound:0)+(spObj&&spObj.rule==='attack'&&home?(x*0.12):0);money(((typeof tvRightsByTier==='function'?tvRightsByTier(s.id):(.42+(league(s.id)===1?.33:.12)))+spPay)*commMult,'ТВ и спонсор');if(effD.income>0)money(effD.income*commMult,'Доход клубного квартала')
 if(home)money(crowd*s.ticket/1e6,'Билеты • '+crowd+' зр.')
 money(-cost(),'Расходы клуба')
 let acadPlayed=mine().players.filter(p=>p.academy&&pst(p).apps>0).length;s.fan=clip(s.fan+2*result+(home?(s.ticket>38?-2:s.ticket<20?1:0):0)+(acadPlayed>=2&&result>=0?1:0),10,100)
@@ -1338,7 +1395,7 @@ const art=`<svg viewBox="0 0 1200 260" preserveAspectRatio="none"><defs>
 <path d="M345 190L1200 154V260H300Z" fill="url(#grass)" stroke="#aecbd3" stroke-width="5"/>
 <g fill="none" stroke="#d7f7e5" opacity=".76" stroke-width="1.6"><path d="M410 199L1120 168L1320 250M799 182L731 260M1160 185L1012 193L1064 230L1200 221"/><ellipse cx="769" cy="218" rx="87" ry="16" transform="rotate(-3 769 218)"/></g>
 ${[566,962,1130].map((x,i)=>`<g transform="translate(${x} ${[48,45,21][i]})"><path stroke="#1c2c39" stroke-width="5" d="M0 0V71"/><path fill="#bcefff" opacity=".09" d="M-20 0L-135 196H87L20 0Z"/><ellipse rx="126" ry="100" fill="url(#glow)"/><path d="M-25 -6H25M-25 0H25M-25 6H25" stroke="white" stroke-width="4" stroke-dasharray="5 1"/></g>`).join('')}<path fill="url(#fade)" d="M0 0H1200V260H0Z"/></svg>`
-const tabs=['Кабинет','Управление','Состав','Трансферы','Чемпионат','Турниры','Финансы','Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь']
+const tabs=['Кабинет','Управление','Состав','Трансферы','Чемпионат','Турниры','Финансы','Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь','Сетевая игра']
 function toast(t){clearTimeout(timer);$('#toast').textContent=t;timer=setTimeout(()=>$('#toast').textContent='',3400)}
 function modal(t,h){if(typeof stopLive==='function')stopLive();D.innerHTML='<div class="row"><h2>'+t+'</h2><button onclick="D.close()">×</button></div>'+h;if(!D.open)D.showModal()}
 function go(i){toggleMobNav(false);page=i;position='';filter='';render();window.scrollTo(0,0)}
@@ -1347,8 +1404,8 @@ try{if(hasCareer){localStorage.setItem(key,JSON.stringify(s));menuSaveOK=true}}c
 }
 function render(){
 saveCareer()
-$('aside').innerHTML='<div class="brand"><svg viewBox="0 0 36 33"><path fill="currentColor" d="M6 2H36L32 10H21L11 31H2L12 10H2ZM23 14H31L23 31H15Z"/></svg>ТРИБУНА</div>'+[0,13,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===5?'<label>Команда</label>':idx===9?'<label>Сезон</label>':'';return lbl+'<button class="'+(i===page?'active':'')+'" onclick="go('+i+')"><span style="font-size:18px;width:20px">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class="badge-acad">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')+'<div class="foot" style="margin-top:auto;padding:25px 10px">'+club(s.id)+'<small>Владелец • v2.4</small></div>'+(IS_GUEST?'<button onclick="guestRefresh()">🔄　Обновить</button><button onclick="guestLogout()">↩　Выйти из комнаты</button>':'<button onclick="enterHub()">☰　Главное меню</button>')+''
-$('main').innerHTML=`<header><div><button class="mobMenuBtn" onclick="toggleMobNav()" aria-label="Меню">☰</button><div><small>Сезон ${s.year}/${String(s.year+1).slice(-2)}　 /　 ${s.done?'Итоги':'Тур '+(s.week+1)+' из '+rounds(s.id)}${IS_GUEST&&guestState.meta?.autoAdvance?'　•　<span class="badge-auto">Автономный режим</span>':''}</small><h1>${tabs[page]}${!page?' владельца':''}</h1></div></div>${IS_GUEST?('<button class="primary" onclick="guestSubmitTurn()" '+(guestState.ready||s.done?'disabled':'')+'>'+(guestState.ready?(guestState.meta?.autoAdvance?'⏳ Расчёт тура…':'✓ Ход отправлен'):(guestState.meta?.autoAdvance?'Сыграть тур →':'Подтвердить ход →'))+'</button>'):('<button class="primary" onclick="nextRound()">'+(s.done?'Новый сезон':'Сыграть тур')+'　→</button>')}</header>`+[home,manage,roster,market,standings,cups,finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage][page]()
+$('aside').innerHTML='<div class="brand"><svg viewBox="0 0 36 33"><path fill="currentColor" d="M6 2H36L32 10H21L11 31H2L12 10H2ZM23 14H31L23 31H15Z"/></svg>ТРИБУНА</div>'+tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class="'+(i===page?'active':'')+'" onclick="go('+i+')"><span style="font-size:19px;width:20px">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷','⊕'][i]+'</span>'+t+'</button>').join('')+'<div class="foot" style="margin-top:auto;padding:25px 10px">'+club(s.id)+'<small>Владелец • v2.4</small></div>'+(IS_GUEST?'<button onclick="guestRefresh()">🔄　Обновить</button><button onclick="guestLogout()">↩　Выйти из комнаты</button>':'<button onclick="enterHub()">☰　Главное меню</button>')+''
+$('main').innerHTML=`<header><div><button class="mobMenuBtn" onclick="toggleMobNav()" aria-label="Меню">☰</button><div><small>Сезон ${s.year}/${String(s.year+1).slice(-2)}　 /　 ${s.done?'Итоги':'Тур '+(s.week+1)+' из '+rounds(s.id)}${IS_GUEST&&guestState.meta?.autoAdvance?'　•　<span class="badge-auto">Автономный режим</span>':''}</small><h1>${tabs[page]}${!page?' владельца':''}</h1></div></div>${IS_GUEST?('<button class="primary" onclick="guestSubmitTurn()" '+(guestState.ready||s.done?'disabled':'')+'>'+(guestState.ready?(guestState.meta?.autoAdvance?'⏳ Расчёт тура…':'✓ Ход отправлен'):(guestState.meta?.autoAdvance?'Сыграть тур →':'Подтвердить ход →'))+'</button>'):('<button class="primary" onclick="nextRound()">'+(s.done?'Новый сезон':'Сыграть тур')+'　→</button>')}</header>`+[home,manage,roster,market,standings,cups,finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage,multiplayerPage][page]()
 }
 const row=(a,b)=>'<div class="row line"><span>'+a+'</span><strong>'+b+'</strong></div>',box=(t,h)=>'<section><h2>'+t+'</h2>'+h+'</section>',btn=(t,f,d=false)=>'<button onclick="'+f+'" '+(d?'disabled':'')+'>'+t+'</button>',grid=(a,b)=>'<div class="grid"><div>'+a+'</div><div>'+b+'</div></div>',card=(t,v,h)=>'<div class="card"><small>'+t+'</small><h3>'+v+'</h3><small>'+h+'</small></div>',bar=x=>'<div class="bar"><div style="width:'+x+'%"></div></div>'
 function home(){
@@ -1377,7 +1434,7 @@ let count=a.length;if(buy)a=a.slice(0,100);return (buy&&typeof incomingOffersPan
 function canSell(c,p){return c.players.length>16&&c.players.filter(x=>x.p===p.p).length>({в:1,з:3,п:2,н:1}[p.p])}
 function deal(i,u){
 let c=team(i),p=c.players.find(x=>x.uid===u),buy=c!==mine(),to=buy?mine():pick(s.clubs.filter(x=>x!==mine())),v=buy?-price(p):price(p)*.8
-if(buy&&!afford(p))return toast('Проверьте лимиты в стратегии');if(!canSell(c,p)||s.cash+v<0||!confirm(p.n+' • '+c.name+' → '+to.name+'\n'+(buy?'Заплатить ':'Получить ')+fmt(Math.abs(v))+'?'))return
+if(buy&&typeof transferWillingness==='function'){const _tw=transferWillingness(p,s.id);if(!_tw.willing)return toast(_tw.reason);}if(buy&&!afford(p))return toast('Проверьте лимиты в стратегии');if(!canSell(c,p)||s.cash+v<0||!confirm(p.n+' • '+c.name+' → '+to.name+'\n'+(buy?'Заплатить ':'Получить ')+fmt(Math.abs(v))+'?'))return
 if(buy)s.spent+=price(p);s.plan=null;c.players.splice(c.players.indexOf(p),1);to.players.push(p);let t=p.n+' → '+to.name;money(v,t);note(t);render();toast(t)
 }
 function roster(buy=false){return squadTools(buy)+'<div id="scoutOverview">'+staffOverview(buy)+'</div>'+box((buy?'Рынок':'Игроки • '+mine().players.length)+'　 /　 '+fmt(s.cash),'<div class="row wrap">'+(buy?'<input placeholder="Игрок или клуб" oninput="filter=this.value;refresh()">':'')+'<select onchange="position=this.value;refresh()">'+['Все позиции','Вратари','Защитники','Полузащитники','Нападающие'].map((x,i)=>'<option value="'+' взпн'[i].trim()+'" '+(position===' взпн'[i].trim()?'selected':'')+'>'+x+'</option>').join('')+'</select></div><p>Продажа приносит 80% цены. В клубе остаётся минимум 16 игроков и резерв по позициям. Нажмите на любого игрока, чтобы открыть полную карточку статистики или поговорить с ним через ИИ.</p><div id="list">'+players(buy)+'</div>')}
@@ -1602,10 +1659,36 @@ function adjustClubRelation(a,b,delta){
   let k=v25RelKey(a,b)
   s.clubRelations[k]=clip((s.clubRelations[k]||0)+delta,-100,100)
 }
-function v25FacilityLevel(id){return clip(s?.facilities?.[id]||1,1,5)}
-function v25FacilityUpkeep(){
-  if(!s?.facilities)return 0
-  return Math.round(V25_FACILITIES.reduce((acc,f)=>acc+Math.max(0,(s.facilities[f.id]||1)-1)*f.upkeep,0)*100)/100
+const DEFAULT_MP_SETTINGS={
+  maxPlayers:10,
+  turnConfirmMode:'all',
+  turnTimer:0,
+  pausePermission:'any',
+  autoStopH2H:true,
+  humanTransfers:'allow',
+  holdingLimit:0,
+  allowMidSeasonJoin:true,
+  requireCode:true,
+  notifyTurnReady:true,
+  notifyTransfer:true,
+  notifyH2H:true
+}
+
+function ensureMpSettings(){
+  if(!s)return {...DEFAULT_MP_SETTINGS}
+  if(!s.mpSettings||typeof s.mpSettings!=='object')s.mpSettings={...DEFAULT_MP_SETTINGS}
+  for(const [k,def] of Object.entries(DEFAULT_MP_SETTINGS)){
+    if(s.mpSettings[k]===undefined)s.mpSettings[k]=def
+  }
+  s.mpSettings.maxPlayers=clip(Number(s.mpSettings.maxPlayers)||10,2,10)
+  return s.mpSettings
+}
+
+function v25FacilityLevel(id,clubId=s?.id){
+  if(clubId===s?.id)return clip(s?.facilities?.[id]||1,1,5)
+  const tier=tierOfLeague(league(clubId))
+  const pw=power(team(clubId))
+  return clip(Math.round((pw-56)/9)-(tier-1),1,5)
 }
 function tierOfLeague(l){
   if(typeof PYRAMIDS==='undefined')return 1
@@ -1615,10 +1698,146 @@ function tierOfLeague(l){
   }
   return 1
 }
-function tvRightsByTier(clubId){
+function parentTopLeague(l){
+  if(typeof PYRAMIDS!=='undefined'){
+    for(const pyr of PYRAMIDS){
+      if(pyr.tiers.includes(l))return pyr.tiers[0]
+    }
+  }
+  return l
+}
+function leaguePrestige(l){
+  const top=parentTopLeague(l),tier=tierOfLeague(l)
+  const topScore=top===1?38:top===2?36:top===3||top===4?35:top===5?32:top===6?28:top===0||top===7?27:top===8||top===9||top===10||top===11?25:top===14||top===15||top===18?23:22
+  return Math.round(tier===1?topScore:tier===2?topScore*0.52:topScore*0.28)
+}
+function clubEuroStatus(clubId){
+  if(!s?.cups)return null
+  for(const id of ['ucl','uel','uecl']){
+    const c=s.cups.find(x=>x.id===id)
+    if(c&&c.participants?.includes(clubId))return id
+  }
+  return null
+}
+function clubReputationBreakdown(clubId=s?.id){
+  const c=team(clubId)
+  if(!c)return {total:30,league:15,squad:10,form:0,euro:0,facilities:0,tier:1,euroCup:null}
   const l=league(clubId),tier=tierOfLeague(l)
-  const topBase=l===1?0.85:l===2||l===3||l===4?0.68:l===5?0.55:l===0?0.48:l===6||l===7?0.40:0.34
-  return Math.round((tier===1?topBase:tier===2?topBase*0.46:topBase*0.20)*100)/100
+  const lgScore=leaguePrestige(l)
+  const pw=power(c)
+  const sqScore=Math.round(clip((pw-52)*0.95,0,36))
+  // Form & League rank
+  const tbl=table(l)
+  const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
+  const rankBonus=tbl.length>1?Math.round((1-(pos-1)/(tbl.length-1))*6)-2:0
+  const recent=(c.form||[]).slice(-5)
+  const formPts=recent.reduce((a,r)=>a+(r==='В'||r===1?1:r==='Н'||r===0?0:-0.7),0)
+  const formScore=Math.round(clip(rankBonus+formPts*0.8,-4,10))
+  // Euro & Trophies
+  const ec=clubEuroStatus(clubId)
+  const ecBonus=ec==='ucl'?6:ec==='uel'?3:ec==='uecl'?1.5:0
+  const coefBonus=clip((s?.euroCoef?.[clubId]||0)*0.12,0,4)
+  const trophyBonus=clubId===s?.id?clip((s.trophies?.length||0)*1.5,0,4):0
+  const euroScore=Math.round(clip(ecBonus+coefBonus+trophyBonus,0,12))
+  // Facilities
+  const avgFac=V25_FACILITIES.reduce((a,f)=>a+(v25FacilityLevel(f.id,clubId)-1),0)/V25_FACILITIES.length
+  const facScore=Math.round(clip(avgFac*1.5,0,6))
+  const total=clip(lgScore+sqScore+formScore+euroScore+facScore,5,99)
+  return {total,league:lgScore,squad:sqScore,form:formScore,euro:euroScore,facilities:facScore,tier,euroCup:ec,pos,power:pw}
+}
+function clubReputation(clubId=s?.id){
+  return clubReputationBreakdown(clubId).total
+}
+function facilityUpgradeCost(id,clubId=s?.id){
+  const def=V25_FACILITIES.find(x=>x.id===id)
+  if(!def)return 3
+  const cur=v25FacilityLevel(id,clubId)
+  const tier=tierOfLeague(league(clubId))
+  const tierScale=tier===1?1.0:tier===2?0.55:0.30
+  return Math.round(def.baseCost*cur*(1+(cur-1)*0.35)*tierScale*10)/10
+}
+function v25FacilityUpkeep(clubId=s?.id){
+  if(!s?.facilities)return 0
+  const tier=tierOfLeague(league(clubId))
+  const tierScale=tier===1?1.0:tier===2?0.60:0.35
+  return Math.round(V25_FACILITIES.reduce((acc,f)=>acc+Math.max(0,(s.facilities[f.id]||1)-1)*f.upkeep*tierScale,0)*100)/100
+}
+function tvRightsByTier(clubId=s?.id){
+  const l=league(clubId),top=parentTopLeague(l),tier=tierOfLeague(l)
+  const topBase=top===1?1.05:top===2||top===3||top===4?0.80:top===5?0.64:top===0?0.52:top===6||top===7?0.44:0.36
+  const tierBase=tier===1?topBase:tier===2?topBase*0.38:topBase*0.14
+  const rep=clubReputation(clubId)
+  const tbl=table(l)
+  const pos=Math.max(1,tbl.findIndex(x=>x.i===clubId)+1)
+  const rankMult=tbl.length>1?(1.22-((pos-1)/(tbl.length-1))*0.30):1.0
+  const repMult=0.80+rep/220
+  return Math.round(tierBase*rankMult*repMult*100)/100
+}
+function sponsorMerchIncome(clubId=s?.id){
+  const c=team(clubId)
+  if(!c)return 0.1
+  const rep=clubReputation(clubId)
+  const commLvl=v25FacilityLevel('comm',clubId)
+  const commMult=1+(commLvl-1)*0.15
+  const ec=clubEuroStatus(clubId)
+  const euroMult=ec==='ucl'?1.35:ec==='uel'?1.18:ec==='uecl'?1.10:1.0
+  const stars=c.players.filter(p=>p.r>=85).length
+  const base=(rep/100)*0.48+stars*0.045
+  return Math.round(base*commMult*euroMult*100)/100
+}
+function vipMatchdayBonus(clubId=s?.id){
+  const rep=clubReputation(clubId)
+  const vipLvl=v25FacilityLevel('vip',clubId)
+  const seats=clubId===s?.id?(s.seat||20):Math.round(12+rep*0.55)
+  const rate=clip(0.32+rep*0.0055,0.25,0.98)
+  return Math.round((seats/30)*rate*(vipLvl-1)*0.18*(0.65+rep/90)*100)/100
+}
+function estimatedRoundRevenue(clubId=s?.id){
+  const tv=tvRightsByTier(clubId)
+  const sm=sponsorMerchIncome(clubId)
+  const vip=vipMatchdayBonus(clubId)
+  const spObj=clubId===s?.id?SPONSORS.find(z=>z.id===s.sponsor):null
+  const sp=spObj?spObj.perRound:0
+  const dist=clubId===s?.id&&typeof districtEffects==='function'?districtEffects().income:0
+  return Math.round((tv+sm+vip+sp+dist)*100)/100
+}
+function scoutingReach(clubId=s?.id){
+  const scoutLvl=v25FacilityLevel('scout',clubId)
+  const rep=clubReputation(clubId)
+  const score=scoutLvl*18+rep*0.45
+  if(score>=95)return {label:'Мировой охват',tier:4,acc:'+20%'}
+  if(score>=70)return {label:'Европейский охват',tier:3,acc:'+12%'}
+  if(score>=45)return {label:'Национальный охват',tier:2,acc:'+6%'}
+  return {label:'Региональный охват',tier:1,acc:'база'}
+}
+function transferWillingness(p,targetClubId=s?.id){
+  const rep=clubReputation(targetClubId)
+  const ec=clubEuroStatus(targetClubId)
+  const euroBoost=ec==='ucl'?8:ec==='uel'?4:ec==='uecl'?2:0
+  const effRep=rep+euroBoost
+  const expectedRep=clip((p.r-50)*2.1,10,92)
+  const diff=effRep-expectedRep
+  // Prevent unrealistic 86+ superstars joining low-reputation lower-tier clubs
+  if(p.r>=86&&effRep<40){
+    return {willing:false,score:clip(Math.round(40+diff),5,38),wageMult:1.45,reason:'Игрок уровня '+p.r+' хочет выступать в более престижной лиге (нужна репутация ≥ 40, сейчас '+effRep+')'}
+  }
+  if(p.r>=80&&effRep<28){
+    return {willing:false,score:clip(Math.round(45+diff),10,42),wageMult:1.35,reason:'Недостаточная репутация клуба ('+effRep+') для игрока с рейтингом '+p.r}
+  }
+  const score=clip(Math.round(72+diff*0.85),25,99)
+  const wageMult=Math.round(clip(1.0-diff*0.005,0.85,1.35)*100)/100
+  const reason=score>=80?'Охотно перейдёт (высокая репутация клуба)':score>=55?'Готов к переговорам':'Потребует повышенную зарплату (×'+wageMult+')'
+  return {willing:true,score,wageMult,reason}
+}
+function creditTerms(clubId=s?.id){
+  const rep=clubReputation(clubId)
+  const ffp=ffpStatus()
+  const revBase=estimatedRoundRevenue(clubId)*30
+  const ffpMult=ffp.level==='ok'?1.0:ffp.level==='warn'?0.70:0.40
+  const maxLimit=Math.round(clip((8+rep*0.55+revBase*0.35)*ffpMult,5,80))
+  const ffpRatePen=ffp.level==='breach'?0.05:ffp.level==='warn'?0.02:0
+  const rate=Math.round(clip(0.145-rep*0.0009+ffpRatePen,0.04,0.18)*1000)/1000
+  return {maxLimit,rate,ratePct:Math.round(rate*1000)/10}
 }
 
 function ensureV25(){
@@ -1671,13 +1890,32 @@ function ensureV25(){
   if(!Array.isArray(s.holding.ownedClubs)||!s.holding.ownedClubs.length)s.holding.ownedClubs=[s.id]
   if(!s.holding.ownedClubs.includes(s.id))s.holding.ownedClubs.unshift(s.id)
   if(!s.holding.clubCash||typeof s.holding.clubCash!=='object')s.holding.clubCash={}
-  // 7. Multi-owner array (up to 10 human owners, slot 0 = Host, slots 1..9 = Guests; slot 1 synced with s.second)
+  // 7. Multi-owner array (deduplicated by slotId, slot 1 synced to s.second reference)
   if(!Array.isArray(s.owners))s.owners=[]
-  if(s.second&&!s.owners.some(o=>o&&o.slotId===1)){
-    s.second.slotId=1
-    s.owners.push(s.second)
+  const bySlot=new Map()
+  for(const o of s.owners){
+    if(!o||typeof o!=='object')continue
+    const sid=Number(o.slotId)||1
+    o.slotId=sid
+    if(!bySlot.has(sid))bySlot.set(sid,o)
   }
+  if(s.second){
+    const sid=Number(s.second.slotId)||1
+    s.second.slotId=sid
+    bySlot.set(sid,s.second)
+  }
+  s.owners=[...bySlot.values()].sort((a,b)=>a.slotId-b.slotId).slice(0,9)
+  if(!s.second&&s.owners.length)s.second=s.owners[0]
   if(!s.simControl||typeof s.simControl!=='object')s.simControl={paused:false,pausedBy:'',hostReady:false,h2hLock:null}
+  ensureMpSettings()
+  // Ensure every human-owned club's league is active
+  if(Array.isArray(s.activeLeagues)){
+    const humanClubIds=[s.id,...s.owners.map(o=>o.id),...(s.holding?.ownedClubs||[])]
+    for(const cid of humanClubIds){
+      const lg=league(cid)
+      if(lg>=0&&!s.activeLeagues.includes(lg))s.activeLeagues.push(lg)
+    }
+  }
   // 8. Ensure every player has career & valHistory arrays
   for(const c of s.clubs){
     for(const p of c.players){
@@ -1691,38 +1929,47 @@ function ensureV25(){
 // === PILLAR 5: PROMOTION & RELEGATION ===
 function applyPromotionsAndRelegations(){
   if(typeof PYRAMIDS==='undefined'||!Array.isArray(s.leagueOf))return []
-  let moves=[]
+  // Snapshot all league standings BEFORE mutating s.leagueOf to prevent double relegation/promotion in one season
+  const snapTables=new Map()
+  for(let li=0;li<L.length;li++)snapTables.set(li,table(li).map(c=>({i:c.i,name:c.name})))
+  const planned=[]
+  const movedSet=new Set()
   for(const pyr of PYRAMIDS){
     for(let ti=0;ti<pyr.tiers.length-1;ti++){
       let upperL=pyr.tiers[ti],lowerL=pyr.tiers[ti+1]
       if(!activeLeague(upperL)&&!activeLeague(lowerL))continue
-      let upTbl=table(upperL),loTbl=table(lowerL)
+      let upTbl=snapTables.get(upperL)||[],loTbl=snapTables.get(lowerL)||[]
       let cnt=Math.min(pyr.promo||2,Math.floor(upTbl.length/4),Math.floor(loTbl.length/4))
       if(cnt<1)continue
       let relegated=upTbl.slice(-cnt)
       let promoted=loTbl.slice(0,cnt)
       for(const c of relegated){
-        s.leagueOf[c.i]=lowerL
-        moves.push({type:'relegated',club:c.name,id:c.i,from:L[upperL],to:L[lowerL]})
+        if(!movedSet.has(c.i)){movedSet.add(c.i);planned.push({type:'relegated',club:c.name,id:c.i,fromL:upperL,toL:lowerL,from:L[upperL],to:L[lowerL]})}
       }
       for(const c of promoted){
-        s.leagueOf[c.i]=upperL
-        moves.push({type:'promoted',club:c.name,id:c.i,from:L[lowerL],to:L[upperL]})
+        if(!movedSet.has(c.i)){movedSet.add(c.i);planned.push({type:'promoted',club:c.name,id:c.i,fromL:lowerL,toL:upperL,from:L[lowerL],to:L[upperL]})}
       }
     }
   }
-  if(moves.length){
-    let myMove=moves.find(m=>m.id===s.id)
+  const humanIds=new Set([s.id,...(s.owners||[]).map(o=>o?.id),...(s.holding?.ownedClubs||[])])
+  for(const m of planned){
+    s.leagueOf[m.id]=m.toL
+    if(humanIds.has(m.id)&&Array.isArray(s.activeLeagues)&&!s.activeLeagues.includes(m.toL)){
+      s.activeLeagues.push(m.toL)
+      if(Array.isArray(s.draw)&&!s.draw[m.toL])s.draw[m.toL]=schedule(m.toL)
+    }
+  }
+  if(planned.length){
+    let myMove=planned.find(m=>m.id===s.id)
     if(myMove){
       note((myMove.type==='promoted'?'⬆ Повышение в классе! ':'⬇ Вылет из дивизиона: ')+myMove.club+' ('+myMove.from+' → '+myMove.to+')')
     }
-    let summary=moves.slice(0,8).map(m=>(m.type==='promoted'?'⬆ ':'⬇ ')+m.club+' → '+m.to).join('; ')
+    let summary=planned.slice(0,8).map(m=>(m.type==='promoted'?'⬆ ':'⬇ ')+m.club+' → '+m.to).join('; ')
     s.worldNews.unshift({w:s.week,text:'Итоги повышений и вылетов: '+summary})
   }
-  return moves
+  return planned
 }
 
-// === PILLAR 2 & 3: SEASON ARCHIVE, CAREERS, RETIREMENTS, REGENS ===
 function recordSeasonArchiveAndCareers(){
   if(!s)return
   // 1. Club Season Archive
@@ -1795,9 +2042,13 @@ function ffpStatus(){
   const hist=s.ffpHistory||[]
   const curNet=Math.round(sum((s.ledger||[]).map(x=>x[2]))*100)/100
   const total3y=Math.round((sum(hist.map(x=>x.net))+curNet)*100)/100
-  if(total3y<-35)return {level:'breach',label:'Риск санкций FFP',color:'red',total3y}
-  if(total3y<-18)return {level:'warn',label:'Предупреждение FFP',color:'gold',total3y}
-  return {level:'ok',label:'Соответствует FFP',color:'green',total3y}
+  const rnds=Math.max(20,rounds(s.id)||30)
+  const wagesSeason=(sum(mine().players.map(wage))+(s.staff?sum(s.staff.map(x=>x.wage)):0))*rnds
+  const estRev=Math.max(5,estimatedRoundRevenue(s.id)*rnds+(s.seat||20)*0.35)
+  const scr=Math.round(((wagesSeason+Math.max(0,s.spent||0)*0.35)/estRev)*100)
+  if(total3y<-35||scr>95)return {level:'breach',label:'Риск санкций FFP',color:'red',total3y,scr}
+  if(total3y<-18||scr>75)return {level:'warn',label:'Предупреждение FFP',color:'gold',total3y,scr}
+  return {level:'ok',label:'Соответствует FFP',color:'green',total3y,scr}
 }
 function setBudgetSplit(val){
   s.budgetSplit=clip(Number(val)||50,15,85)
@@ -1809,12 +2060,14 @@ function setBudgetSplit(val){
 }
 function takeCredit(amount){
   const a=Number(amount)||10
-  if((s.credit?.debt||0)+a>45)return toast('Максимальный кредитный лимит — 45 млн €')
-  s.credit??={debt:0,rate:0.08,payment:0}
-  s.credit.debt=Math.round((s.credit.debt+a*(1+s.credit.rate))*100)/100
+  const terms=creditTerms(s.id)
+  if((s.credit?.debt||0)+a>terms.maxLimit)return toast('Максимальный кредитный лимит для вашего клуба — '+fmt(terms.maxLimit))
+  s.credit??={debt:0,rate:terms.rate,payment:0}
+  s.credit.rate=terms.rate
+  s.credit.debt=Math.round((s.credit.debt+a*(1+terms.rate))*100)/100
   s.credit.payment=Math.round((s.credit.debt/18)*100)/100
-  money(a,'Банковский кредит (под 8%)')
-  note('Финансы • Оформлена кредитная линия +'+fmt(a)+' (к возврату '+fmt(s.credit.debt)+').')
+  money(a,'Банковский кредит (под '+terms.ratePct+'%)')
+  note('Финансы • Оформлена кредитная линия +'+fmt(a)+' под '+terms.ratePct+'% (к возврату '+fmt(s.credit.debt)+').')
   render()
 }
 function repayCredit(amount){
@@ -1831,7 +2084,7 @@ function upgradeFacility(id){
   const def=V25_FACILITIES.find(x=>x.id===id);if(!def)return
   const cur=v25FacilityLevel(id)
   if(cur>=5)return toast(def.name+' уже на максимальном 5-м уровне')
-  const costUpgrade=Math.round(def.baseCost*cur*10)/10
+  const costUpgrade=facilityUpgradeCost(id,s.id)
   if(s.cash<costUpgrade)return toast('Нужно '+fmt(costUpgrade)+' для улучшения')
   money(-costUpgrade,'Инфраструктура • '+def.name+' (ур. '+(cur+1)+')')
   s.facilities[id]=cur+1
@@ -1843,6 +2096,10 @@ function tickFinancesV25(){
   if(!s)return
   const upk=v25FacilityUpkeep()
   if(upk>0)money(-upk,'Содержание инфраструктуры клуба')
+  const sm=sponsorMerchIncome(s.id)
+  if(sm>0)money(sm,'Коммерция и мерч (репутация '+clubReputation(s.id)+')')
+  const vip=vipMatchdayBonus(s.id)
+  if(vip>0)money(vip,'VIP-ложи и матчдэй')
   if(s.credit&&s.credit.debt>0){
     const pay=Math.min(s.credit.debt,s.credit.payment||0.5)
     s.credit.debt=Math.round((s.credit.debt-pay)*100)/100
@@ -1852,35 +2109,54 @@ function tickFinancesV25(){
 }
 function v25FinanceExtras(){
   const ffp=ffpStatus()
+  const repB=clubReputationBreakdown(s.id)
   const tv=tvRightsByTier(s.id)
-  const commMult=1+((v25FacilityLevel('comm')-1)*0.12)
-  const vipInc=Math.round((v25FacilityLevel('vip')-1)*0.18*100)/100
+  const sm=sponsorMerchIncome(s.id)
+  const vipInc=vipMatchdayBonus(s.id)
+  const terms=creditTerms(s.id)
+  const reach=scoutingReach(s.id)
   const split=s.budgetSplit??50
+  const tierScale=repB.tier===1?1.0:repB.tier===2?0.60:0.35
   const facRows=V25_FACILITIES.map(f=>{
     const lvl=v25FacilityLevel(f.id)
-    const nextCost=Math.round(f.baseCost*lvl*10)/10
+    const nextCost=facilityUpgradeCost(f.id,s.id)
+    const upk=Math.round(Math.max(0,lvl-1)*f.upkeep*tierScale*100)/100
     return row(
-      '<b>'+f.name+'</b> <span class="badge-acad">Ур. '+lvl+'/5</span><small>'+f.desc+' • содержание '+fmt(Math.max(0,lvl-1)*f.upkeep)+'/тур</small>',
+      '<b>'+f.name+'</b> <span class="badge-acad">Ур. '+lvl+'/5</span><small>'+f.desc+' • содержание '+fmt(upk)+'/тур</small>',
       lvl>=5?btn('Макс.','',true):btn('Улучшить • '+fmt(nextCost),"upgradeFacility('"+f.id+"')",s.cash<nextCost)
     )
   }).join('')
-  return grid(
+  const repCard=box('Репутация клуба и цепочка факторов ('+repB.total+' / 100)',
+    '<div class="bar" style="margin:0 0 12px"><div style="width:'+repB.total+'%"></div></div>'+
+    row('Престиж лиги и дивизиона (Ур. '+repB.tier+')','<b>+'+repB.league+'</b>')+
+    row('Сила состава ('+Math.round(repB.power)+')','<b>+'+repB.squad+'</b>')+
+    row('Текущая форма и место (#'+repB.pos+')','<b>'+(repB.form>=0?'+':'')+repB.form+'</b>')+
+    row('Еврокубки и трофеи'+(repB.euroCup?' ('+repB.euroCup.toUpperCase()+')':''),'<b>+'+repB.euro+'</b>')+
+    row('Инфраструктура клуба','<b>+'+repB.facilities+'</b>')+
+    row('Охват скаутской сети','<b>'+reach.label+'</b> ('+reach.acc+')')+
+    '<small>Репутация напрямую определяет ТВ-права, спонсоров/мерч, VIP-доход, ставку и лимит кредита, а также готовность звёзд переходить в ваш клуб.</small>'
+  )
+  return repCard+grid(
     box('Финансовый баланс, FFP и Кредит',
-      row('Статус FFP (3 сезона)','<b class="'+ffp.color+'">'+ffp.label+' ('+(ffp.total3y>=0?'+':'')+fmt(ffp.total3y)+')</b>')+
-      row('ТВ-права дивизиона (Тир '+tierOfLeague(league(s.id))+')','<span class="green">+'+fmt(tv)+'/тур</span>')+
-      row('Коммерческий множитель (Отдел ур. '+v25FacilityLevel('comm')+')','<b>×'+commMult.toFixed(2)+'</b>')+
-      row('VIP-ложи и мерч (ур. '+v25FacilityLevel('vip')+')','<span class="green">+'+fmt(vipInc)+'/домашний тур</span>')+
-      row('Банковский долг',s.credit?.debt>0?'<span class="red">'+fmt(s.credit.debt)+' ('+fmt(s.credit.payment)+'/тур)</span>':'<span class="green">Нет долга</span>')+
-      '<div style="margin:10px 0"><label>Распределение бюджета: Трансферы '+split+'% ↔ Зарплаты '+(100-split)+'%</label>'+
-      '<input type="range" min="15" max="85" value="'+split+'" onchange="setBudgetSplit(this.value)" style="width:100%">'+
-      '<small>Лимит трансферов: '+fmt(s.limit)+' • Потолок зарплаты: '+fmt(s.cap)+'/тур</small></div>'+
-      '<div class="row wrap">'+btn('Кредит +10 млн €','takeCredit(10)',(s.credit?.debt||0)>35)+btn('Погасить 5 млн €','repayCredit(5)',!(s.credit?.debt>0)||s.cash<5)+btn('Погасить всё','repayCredit()',!(s.credit?.debt>0)||s.cash<(s.credit?.debt||0))+'</div>'
+      row('Статус FFP (3 сезона / SCR)','<b class="'+ffp.color+'">'+ffp.label+' ('+(ffp.total3y>=0?'+':'')+fmt(ffp.total3y)+' · SCR '+ffp.scr+'%)</b>')+
+      row('ТВ-права (лига + место + репутация)','<span class="green">+'+fmt(tv)+'/тур</span>')+
+      row('Коммерция и мерч (реп. + звёзды + комм.)','<span class="green">+'+fmt(sm)+'/тур</span>')+
+      row('VIP-доход стадиона (Ур. '+v25FacilityLevel('vip')+'/5)','<span class="green">+'+fmt(vipInc)+'/тур</span>')+
+      row('Лимит и ставка банка','<b>до '+fmt(terms.maxLimit)+' под '+terms.ratePct+'%</b>')+
+      row('Кредитный долг','<b class="'+(s.credit?.debt>0?'red':'green')+'">'+fmt(s.credit?.debt||0)+'</b>'+(s.credit?.payment?' <small>('+fmt(s.credit.payment)+'/тур)</small>':''))+
+      '<div class="row wrap" style="margin:8px 0">'+
+        btn('Кредит +5 млн','takeCredit(5)',(s.credit?.debt||0)+5>terms.maxLimit)+
+        btn('Кредит +15 млн','takeCredit(15)',(s.credit?.debt||0)+15>terms.maxLimit)+
+        btn('Погасить 5 млн','repayCredit(5)',!(s.credit?.debt>0)||s.cash<5)+
+        btn('Погасить всё','repayCredit(999)',!(s.credit?.debt>0)||s.cash<(s.credit?.debt||0))+
+      '</div>'+
+      '<div class="line"><label>Распределение бюджета: Трансферы ('+split+'%) ↔ Зарплаты ('+(100-split)+'%)</label>'+
+      '<input type="range" min="15" max="85" value="'+split+'" style="width:100%" onchange="setBudgetSplit(this.value)">'+
+      '<small>Лимит трансферов: <b>'+fmt(s.limit)+'</b> • Потолок зарплат: <b>'+fmt(s.cap)+'/тур</b></small></div>'
     ),
-    box('Инфраструктура и возможности клуба (Ур. 1–5)',facRows)
+    box('Инфраструктура клуба (Уровни 1–5 · цены по дивизиону)',facRows)
   )
 }
-
-// === PILLAR 4: CLUB-TO-CLUB TRANSFERS, INCOMING OFFERS, SWAPS, LOANS, RELEASE CLAUSES ===
 function isTransferWindowOpen(){
   const rds=rounds(s.id)
   return s.week<=4||(s.week>=Math.floor(rds/2)-2&&s.week<=Math.floor(rds/2)+2)
@@ -2042,15 +2318,22 @@ function incomingOffersPanel(){
 
 // === PILLAR 9: MULTI-CLUB OWNERSHIP HOLDING ===
 function clubValuation(clubId){
-  const c=team(clubId);if(!c)return 10
-  const sqVal=sum(c.players.map(price))*0.35
+  const c=team(clubId)
+  if(!c)return 50
   const tier=tierOfLeague(league(clubId))
-  const tierMult=tier===1?1.35:tier===2?0.72:0.38
-  return Math.max(2.5,Math.round((sqVal*tierMult+Math.max(1,(rates[clubId]-52)*0.4))*10)/10)
+  const rep=clubReputation(clubId)
+  const squadVal=sum(c.players.map(price))
+  const facVal=V25_FACILITIES.reduce((a,f)=>a+v25FacilityLevel(f.id,clubId)*1.2,0)*(tier===1?1.0:tier===2?0.55:0.30)
+  const tierMult=tier===1?1.15:tier===2?0.72:0.42
+  const repMult=0.65+rep/110
+  const debtAdj=clubId===s?.id?Math.max(0.75,1-((s.credit?.debt||0)/120)):1.0
+  return Math.max(3,Math.round((squadVal*tierMult*repMult+facVal)*debtAdj*10)/10)
 }
 function buyClubForHolding(clubId){
   const c=team(clubId);if(!c)return
   if(s.holding.ownedClubs.includes(clubId))return toast('Этот клуб уже входит в ваш холдинг')
+  const hLim=ensureMpSettings().holdingLimit||0
+  if(hLim>0&&s.holding.ownedClubs.length>=hLim)return toast('Лимит холдинга по настройкам сети: максимум '+hLim+' клуб(ов)')
   if(typeof getAllHumanOwners==='function'&&getAllHumanOwners().some(o=>o.id===clubId))return toast('Этот клуб принадлежит другому игроку')
   const val=clubValuation(clubId)
   const totalAvail=s.wallet+Math.max(0,s.cash-2)
@@ -2160,8 +2443,17 @@ function buildCalendarEvents(){
     if(w>0&&w%3===2){
       events.push({w:w+1,date:dateLbl,cat:'cup',badge:'Кубок',color:'#eab308',title:'Раунд национальных кубков',sub:'Игры на выбывание с участием всех дивизионов пирамиды'})
     }
-    if(w>0&&w%3===1){
-      events.push({w:w+1,date:dateLbl,cat:'cup',badge:'Еврокубки',color:'#60a5fa',title:'Тур Лиги чемпионов / Еврокубков',sub:'Международные клубные турниры'})
+    const roundNum=w+1
+    if(roundNum===1){
+      events.push({w:1,date:dateLbl,cat:'important',badge:'Жеребьёвка',color:'#38bdf8',title:'Жеребьёвка общего этапа УЕФА (36 клубов) и лиг',sub:'ЛЧ (8 туров), ЛЕ (8 туров), ЛК (6 туров) — единая таблица'})
+    }
+    if(roundNum>=2&&roundNum%2===0&&roundNum<=34){
+      const stIdx=roundNum/2
+      const euroStage=stIdx<=8?('Общий этап УЕФА · Тур '+stIdx+'/8'):stIdx<=10?('Стыковые матчи 1/16 · матч '+(stIdx-8)):stIdx<=12?('1/8 финала УЕФА · матч '+(stIdx-10)):stIdx<=14?('1/4 финала УЕФА · матч '+(stIdx-12)):stIdx<=16?('1/2 финала УЕФА · матч '+(stIdx-14)):'Финал еврокубков УЕФА'
+      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'УЕФА',color:'#60a5fa',title:euroStage,sub:'Единая таблица на 36 клубов и плей-офф (ЛЧ / ЛЕ / ЛК)'})
+    }
+    if([3,7,11,15,19,23,27,31,35].includes(roundNum)){
+      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'Кубки',color:'#c084fc',title:'Окно кубков стран и сборных',sub:'Кубок страны, Клубный мир и турниры сборных (с РФ)'})
     }
   }
   return events.filter(e=>calFilter==='all'||e.cat===calFilter)
@@ -3301,14 +3593,14 @@ function finance(){
   let stWages=s.staff?sum(s.staff.map(x=>x.wage)):0
   let spObj=SPONSORS.find(z=>z.id===s.sponsor)
   let commMult=1+((s.staff?.find(x=>x.id==='comm')?.lvl||1)-1)*0.1
-  let tvAndSp=(.42+(league(s.id)===1?.33:.12)+(spObj?spObj.perRound:0))*commMult
+  let tvBase=typeof tvRightsByTier==='function'?tvRightsByTier(s.id):(.42+(league(s.id)===1?.33:.12));let smBase=typeof sponsorMerchIncome==='function'?sponsorMerchIncome(s.id):0;let tvAndSp=(tvBase+(spObj?spObj.perRound:0))*commMult+smBase
   let distInc=eff.income*commMult
   let netSeason=sum(s.ledger.map(x=>x[2]))
   return '<div class="stats">'+
     card('Касса клуба',fmt(s.cash),'Личный капитал '+fmt(s.wallet))+
     card('Доходы / тур (база)','+'+fmt(tvAndSp+distInc),'ТВ+спонсор '+fmt(tvAndSp)+' • Квартал '+fmt(distInc))+
     card('Расходы / тур','−'+fmt(cost()),'Игроки '+fmt(plWages)+' • Штаб '+fmt(stWages)+' • Квартал '+fmt(eff.maint))+
-    card('Итог за сезон',(netSeason>=0?'+':'')+fmt(netSeason),'Стоимость клуба '+fmt(valuation()))+
+    card('Репутация / Стоимость',(typeof clubReputation==='function'?clubReputation(s.id)+'/100 • ':'')+fmt(valuation()),'Итог сезона '+(netSeason>=0?'+':'')+fmt(netSeason))+
     '</div>'+
     cashPanel()+grid(
       box('Структура экономики',
@@ -4135,7 +4427,7 @@ const ownerModes={local:'Два клуба на одном ПК',coop:'Вмес�
 let IS_GUEST=!!(typeof window!=='undefined'&&(window.__TRIBUNA_GUEST__||(typeof location!=='undefined'&&(location.port==='18747'||(location.search&&location.search.includes('guest=1'))))))
 const SECOND_PROFILE_KEYS=['cash','wallet','fan','seat','ticket','academy','coach','load','sponsor','strategy','goal','limit','cap','spent','bonus','delegation','phil','district','youth','staff','coachInfo','plan','jobs','shortlist','trials','inbox','unreadEvents','npcChat','ledger','log','meetings','past','gradApps']
 let session24=null,poll24=null
-let guestState={code:'',turn:'',ready:false,meta:null,pollTimer:null,lastMatchKey:'',baseOwners:new Map(),baseSquad:new Set(),leagueLast:null,cupLast:null}
+let guestState={code:'',slotId:1,turn:'',ready:false,meta:null,settings:null,slots:{},pollTimer:null,lastMatchKey:'',baseOwners:new Map(),baseSquad:new Set(),leagueLast:null,cupLast:null}
 
 function cloneData(x){return x===undefined?undefined:JSON.parse(JSON.stringify(x))}
 
@@ -4352,7 +4644,8 @@ function buildGuestMeta(){
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  return {
    week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
-   hostClubId:s.id,hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
+   hostClubId:s.id,
+  mpSettings:typeof ensureMpSettings==='function'?ensureMpSettings():{},hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
    simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
    hostReady:!!(s.simControl?.hostReady),readyCount:rs.ready,totalOwners:rs.total,
    h2hLock:h2h&&!isH2HConfirmed(h2h)?h2h:null
@@ -4457,11 +4750,12 @@ function acceptCommit(commit){
  render();toast('Второй владелец подтвердил ход')
 }
 
-async function roomRequest(op,board,snapshot,meta){
+async function roomRequest(op,board,snapshot,meta,extra){
  const body={op}
  if(board!==undefined)body.board=board
  if(snapshot!==undefined)body.snapshot=snapshot
  if(meta!==undefined)body.meta=meta
+ if(extra&&typeof extra==='object')Object.assign(body,extra)
  const res=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!res.ok)throw Error('Сетевая комната недоступна. Проверьте порт 18747 и запуск через EXE.')
  return res.json()
@@ -4485,13 +4779,43 @@ async function openRoom(show=true){
      if(s!==current||owner!==s.second)return
      session24=r
      poll24=setInterval(async()=>{
-       if(r!==session24||s!==current||owner!==s.second||owner.ready||roundFlow||s.done)return
+       if(r!==session24||s!==current||roundFlow||s.done)return
+       const allGuests=getAllHumanOwners()
+       if(allGuests.length&&allGuests.every(g=>g.ready))return
        try{
          const data=await roomRequest('poll')
-         if(data.turn===r.turn&&(data.commit||data.choice)&&s===current&&session24===r&&!owner.ready&&owner===s.second){
-           clearInterval(poll24);poll24=null
+         if(!data||data.turn!==r.turn||s!==current||session24!==r)return
+         if(data.meta&&typeof data.meta.simPaused==='boolean'&&s.simControl){
+           s.simControl.paused=data.meta.simPaused
+           s.simControl.pausedBy=data.meta.pausedBy||''
+         }
+         let applied=0
+         if(data.commits&&typeof data.commits==='object'){
+           for(const [sidStr,cm] of Object.entries(data.commits)){
+             const sid=Number(sidStr)
+             if(cm&&acceptCommitForSlot(sid,cm))applied++
+           }
+         }
+         if(data.choices&&typeof data.choices==='object'){
+           for(const [sidStr,ch] of Object.entries(data.choices)){
+             const sid=Number(sidStr)
+             const target=getAllHumanOwners().find(g=>g.slotId===sid)
+             if(ch&&target&&!target.ready){
+               if(target===s.second)acceptMove(ch)
+               else{target.move=ch;target.ready=true;saveCareer()}
+               applied++
+             }
+           }
+         }
+         if(!applied&&s.second&&!s.second.ready&&(data.commit||data.choice)){
            if(data.commit)acceptCommit(data.commit)
            else acceptMove(data.choice)
+           applied++
+         }
+         if(applied>0){
+           const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():{}
+           if(cfg.notifyTurnReady)toast('Получен ход гостя ('+getReadinessSummary().readyCount+'/'+getReadinessSummary().total+')')
+           if(!hub.hidden)render()
          }
        }catch{toast('Нет связи с локальным сервером')}
      },1500)
@@ -4666,6 +4990,9 @@ async function guestConnect(codeArg){
    if(res.status===403)return showGuestLogin('Неверный код комнаты или сессия истекла.')
    if(!res.ok)return showGuestLogin('Сервер комнаты недоступен (код '+res.status+').')
    const data=await res.json()
+   if(data.slotId)guestState.slotId=Number(data.slotId)||1
+   if(data.settings)guestState.settings=data.settings
+   if(data.slots)guestState.slots=data.slots
    if(!data.snapshot)return showGuestLogin('Ведущий использует старую версию комнаты без полного снимка.')
    guestState.code=code
    try{sessionStorage.setItem('tribuna_guest_code',code)}catch{}
@@ -4760,7 +5087,7 @@ async function guestSubmitTurn(){
  if(!IS_GUEST||guestState.ready||s.done)return
  const commit=buildGuestCommit()
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,turn:guestState.turn,commit})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,turn:guestState.turn,commit})})
    if(res.status===409){toast('Тур обновился — загружаем свежее состояние');return guestRefresh()}
    if(res.status===403){return showGuestLogin('Сессия закрыта. Введите код снова.')}
    if(!res.ok)return toast('Ошибка отправки хода ('+res.status+')')
@@ -4777,7 +5104,7 @@ async function guestSubmitTurn(){
 async function guestRefresh(){
  if(!IS_GUEST||!guestState.code)return
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1})})
    if(res.status===403){stopGuestPoll();return showGuestLogin('Сессия закрыта ведущим.')}
    if(!res.ok)return
    const data=await res.json()
@@ -4795,7 +5122,7 @@ function startGuestPoll(){
  guestState.pollTimer=setInterval(async()=>{
    if(!guestState.code)return stopGuestPoll()
    try{
-     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,pollOnly:true})})
+     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true})})
      if(!res.ok)return
      const data=await res.json()
      if(data.meta)guestState.meta=data.meta
@@ -4819,11 +5146,21 @@ function guestLogout(){
 function getAllHumanOwners(){
   if(!s)return []
   if(!Array.isArray(s.owners))s.owners=[]
-  if(s.second&&!s.owners.includes(s.second)){
-    s.second.slotId=s.second.slotId||1
-    s.owners.unshift(s.second)
+  const bySlot=new Map()
+  for(const o of s.owners){
+    if(!o||typeof o!=='object')continue
+    const sid=Number(o.slotId)||1
+    o.slotId=sid
+    if(!bySlot.has(sid))bySlot.set(sid,o)
   }
-  return s.owners.filter(Boolean).slice(0,9)
+  if(s.second&&typeof s.second==='object'){
+    const sid=Number(s.second.slotId)||1
+    s.second.slotId=sid
+    bySlot.set(sid,s.second)
+  }
+  s.owners=[...bySlot.values()].sort((a,b)=>a.slotId-b.slotId).slice(0,9)
+  if(!s.second&&s.owners.length)s.second=s.owners[0]
+  return s.owners
 }
 
 function addExtraOwner(name,clubId,mode='net'){
@@ -4907,6 +5244,7 @@ async function guestTogglePause(){
 }
 
 function detectHeadToHeadMatch(){
+  if(typeof ensureMpSettings==='function'&&ensureMpSettings().autoStopH2H===false)return null
   if(!s||s.done)return null
   const humanClubs=[{clubId:s.id,owner:'Ведущий',slotId:0}]
   for(const o of getAllHumanOwners()){
@@ -4993,105 +5331,766 @@ function fillNewOwnerClubs(lgIdx){
   el.innerHTML=teams(Number(lgIdx)).filter(c=>!taken.has(c.i)).map(c=>'<option value="'+c.i+'">'+escapeText(c.name)+'</option>').join('')
 }
 
-function groupRank(g){
- return g.slice().sort((a,b)=>b.points-a.points||b.gf-b.ga-a.gf+a.ga||b.gf-a.gf||titleOf(a.id).localeCompare(titleOf(b.id),'ru'))
+
+// === DEDICATED MULTIPLAYER MENU & SETTINGS («Сетевая игра») ===
+function updateMpSetting(key,val){
+  if(IS_GUEST)return toast('Настройки комнаты может менять только ведущий')
+  const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():(s.mpSettings={})
+  cfg[key]=val
+  if(key==='maxPlayers')cfg.maxPlayers=clip(Number(val)||10,2,10)
+  if(key==='turnTimer'||key==='holdingLimit')cfg[key]=Number(val)||0
+  saveCareer()
+  if(session24){
+    roomRequest('settings',undefined,undefined,undefined,{settings:cfg}).catch(()=>{})
+  }
+  render()
+  toast('Настройки сетевой игры сохранены')
 }
+
+async function hostKickOwner(slotId){
+  if(IS_GUEST)return
+  removeExtraOwner(slotId)
+  if(session24){
+    try{await roomRequest('kick',undefined,undefined,undefined,{slotId})}catch{}
+  }
+  toast('Владелец (слот #'+slotId+') удалён из комнаты')
+  render()
+}
+
+async function hostResetReady(){
+  if(IS_GUEST)return
+  for(const o of getAllHumanOwners())o.ready=false
+  if(s.simControl)s.simControl.hostReady=false
+  saveCareer()
+  if(session24){
+    try{await roomRequest('reset_ready')}catch{}
+  }
+  toast('Готовность всех игроков сброшена')
+  render()
+}
+
+function copyMpText(txt,label='Скопировано'){
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt)
+      return toast(label)
+    }
+  }catch{}
+  toast(txt)
+}
+
+function multiplayerPage(){
+  const cfg=IS_GUEST?(guestState.settings||guestState.meta?.mpSettings||DEFAULT_MP_SETTINGS):(typeof ensureMpSettings==='function'?ensureMpSettings():DEFAULT_MP_SETTINGS)
+  const guests=getAllHumanOwners()
+  const totalOwners=1+guests.length
+  const maxP=cfg.maxPlayers||10
+  const paused=isSimPaused()
+  const inviteUrl=session24&&session24.ips&&session24.ips.length?('http://'+session24.ips[0]+':18747/'):'http://127.0.0.1:18747/'
+
+  let connHtml=''
+  if(IS_GUEST){
+    connHtml=box('Подключение гостя (Слот #'+(guestState.slotId||1)+')',
+      row('Статус','<b class="green">Подключён к ведущему</b>')+
+      row('Код комнаты','<code>'+escapeText(guestState.code||'—')+'</code>')+
+      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза','guestTogglePause()',cfg.pausePermission==='host')+
+        btn('Обновить состояние','guestRefresh()')+
+        btn('Отключиться','guestLogout()')+
+      '</div>'
+    )
+  }else if(!hosted){
+    connHtml=box('Комната и подключение (веб-режим GitHub Pages)',
+      '<p class="mini">Вы открыли автономную веб-версию без локального сервера <code>room.py</code>. Для онлайн-комнаты по сети/туннелю запустите <b>Tribuna.exe</b> на ПК ведущего — все настройки ниже сохраняются в вашем сейве и автоматически применятся при запуске комнаты. Локальный режим на одном ПК и ИИ-соперники доступны прямо здесь.</p>'+
+      row('Игроков в партии','<b>'+totalOwners+' / '+maxP+'</b>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn('+ Добавить владельца (локально / ИИ)','openMultiOwnersModal()')+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза симуляции',"toggleSimPause('Ведущий')")+
+      '</div>'
+    )
+  }else{
+    connHtml=box('Комната и подключение (Порт 18747)',
+      row('Статус комнаты',session24?'<b class="green">Онлайн • активна</b>':'<span class="muted">Не открыта</span>')+
+      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      (session24?(
+        row('Адрес приглашения','<code>'+escapeText(inviteUrl)+'</code> '+btn('Копировать ссылку',"copyMpText('"+inviteUrl+"','Ссылка скопирована')"))+
+        row('Код комнаты','<code>'+escapeText(session24.code)+'</code> '+btn('Копировать код',"copyMpText('"+session24.code+"','Код скопирован')"))
+      ):'<p class="mini">Добавьте хотя бы одного владельца (или нажмите «Открыть комнату») для подключения друзей по локальной сети или туннелю.</p>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn(session24?'Окно комнаты / код':'Открыть онлайн-комнату','if(!s.second)openMultiOwnersModal();else openRoom(true)')+
+        (session24?btn('Закрыть комнату','closeRoom()'):'')+
+        btn('+ Добавить владельца (до '+maxP+')','openMultiOwnersModal()',totalOwners>=maxP)+
+        btn('Сбросить готовность всех','hostResetReady()')+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза симуляции',"toggleSimPause('Ведущий')")+
+      '</div>'
+    )
+  }
+
+  const hostHolding=(s.holding?.ownedClubs||[s.id]).filter(id=>id!==s.id).map(id=>team(id)?.name).filter(Boolean)
+  const ownerRows=[
+    '<div class="brow"><div><b>👑 Ведущий (Вы)</b> · '+escapeText(mine().name)+(hostHolding.length?' <small>(холдинг: '+escapeText(hostHolding.join(', '))+')</small>':'')+
+      '<small>Слот #0 · Режим: Хост</small></div><span class="badge-acad" style="color:#4ade80">Готов</span></div>',
+    ...guests.map(o=>{
+      const cName=team(o.id)?.name||('Клуб #'+o.id)
+      const badge=o.ready?'<span class="badge-acad" style="color:#4ade80">✓ Ход готов</span>':'<span class="badge-acad" style="color:#facc15">Ждёт ход</span>'
+      return '<div class="brow"><div><b>'+escapeText(o.name||('Владелец #'+(o.slotId+1)))+'</b> · '+escapeText(cName)+
+        '<small>Слот #'+o.slotId+' · '+(ownerModes[o.mode]||o.mode)+'</small></div><div class="row" style="gap:6px">'+badge+
+        (!IS_GUEST?btn('Кикнуть','hostKickOwner('+o.slotId+')'):'')+'</div></div>'
+    })
+  ].join('')
+  const rosterBox=box('Участники сетевой игры ('+totalOwners+' / '+maxP+')','<div class="build-list">'+ownerRows+'</div>')
+
+  const dis=IS_GUEST?'disabled':''
+  const sel=(k,opts)=>'<select '+dis+' onchange="updateMpSetting(\''+k+'\',this.value)">'+opts.map(([v,lbl])=>'<option value="'+v+'" '+(String(cfg[k])===String(v)?'selected':'')+'>'+lbl+'</option>').join('')+'</select>'
+  const chk=(k,lbl)=>'<label style="display:flex;align-items:center;gap:8px;margin:4px 0;text-transform:none;letter-spacing:0;font:500 14px Segoe UI,Arial;cursor:pointer"><input type="checkbox" '+dis+' '+(cfg[k]?'checked':'')+' onchange="updateMpSetting(\''+k+'\',this.checked)"><span>'+lbl+'</span></label>'
+
+  const settingsBox=box('Настройки сетевой игры'+(IS_GUEST?' (только чтение — задаёт ведущий)':''),
+    row('Максимум игроков (2–10)',sel('maxPlayers',[2,3,4,5,6,7,8,9,10].map(n=>[n,n+' игроков'])))+
+    row('Режим подтверждения тура',sel('turnConfirmMode',[['all','Все игроки подтверждают'],['timer','По таймеру'],['auto_guest','Автоход гостя']]))+
+    row('Таймер хода',sel('turnTimer',[[0,'Выкл'],[30,'30 сек'],[60,'60 сек'],[120,'120 сек'],[300,'300 сек']]))+
+    row('Кто может ставить паузу',sel('pausePermission',[['any','Любой игрок'],['host','Только ведущий']]))+
+    row('Трансферы между игроками',sel('humanTransfers',[['allow','Разрешены'],['host_approve','Только с одобрения ведущего'],['forbid','Запрещены']]))+
+    row('Лимит клубов в холдинге',sel('holdingLimit',[[0,'Без лимита'],[1,'1 клуб'],[2,'2 клуба'],[3,'3 клуба']]))+
+    '<div class="line"><label>Доступ и очные матчи</label>'+
+      chk('autoStopH2H','Автопауза и экран превью перед очным матчем (H2H)')+
+      chk('allowMidSeasonJoin','Разрешить подключение новых игроков в середине сезона')+
+      chk('requireCode','Требовать код комнаты для входа')+
+    '</div>'+
+    '<div class="line"><label>Уведомления</label>'+
+      chk('notifyTurnReady','Уведомлять о готовности хода игрока')+
+      chk('notifyTransfer','Уведомлять о трансферных предложениях от игроков')+
+      chk('notifyH2H','Уведомлять перед очным матчем (H2H)')+
+    '</div>'
+  )
+
+  return grid(connHtml+rosterBox, settingsBox)
+}
+
+// Tribuna UEFA 2024/25+ Single-Table Swiss League Phase (36 clubs) & Knockout Draws + Season Awards
+
+function euroLeagueRank(rows){
+  return rows.slice().sort((a,b)=>
+    b.points-a.points ||
+    (b.gf-b.ga)-(a.gf-a.ga) ||
+    b.gf-a.gf ||
+    (b.awayGf||0)-(a.awayGf||0) ||
+    (b.w||0)-(a.w||0) ||
+    power(team(b.id))-power(team(a.id)) ||
+    titleOf(a.id).localeCompare(titleOf(b.id),'ru')
+  )
+}
+
+// Legacy 4x4 group ranker kept for backward compatibility with older saves
+function groupRank(g){
+  return g.slice().sort((a,b)=>b.points-a.points||b.gf-b.ga-a.gf+a.ga||b.gf-a.gf||titleOf(a.id).localeCompare(titleOf(b.id),'ru'))
+}
+
+function clubCountryOf(id){
+  if(typeof id!=='number')return ''
+  const l=league(id)
+  if(typeof PYRAMIDS!=='undefined'){
+    const pyr=PYRAMIDS.find(p=>p.tiers.includes(l))
+    if(pyr)return pyr.country
+  }
+  return L[l]||String(l)
+}
+
+// Exact 8-round Swiss League Phase draw for 36 teams in 4 pots of 9 (UCL & UEL):
+// Every team plays 8 unique opponents: 2 from each pot (1 Home, 1 Away) => 4H + 4A.
+function build36x8Draw(pots){
+  let best=null,bestScore=1e9
+  for(let attempt=0;attempt<24;attempt++){
+    const P=pots.map(pot=>shuffle(pot))
+    const rShift=(forbidZero)=>{
+      const arr=forbidZero?[1,2,3,4,5,6,7,8]:[0,1,2,3,4,5,6,7,8]
+      return arr[Math.floor(Math.random()*arr.length)]
+    }
+    const pickTwoDiff=()=>{
+      const a=rShift(false)
+      let b=rShift(false)
+      if(b===a)b=(a+1+Math.floor(Math.random()*8))%9
+      return [a,b]
+    }
+    // Intra-pot 9-cycle split into 3 disjoint matchings of 3 edges + 3 unmatched vertices per pot
+    // Group A (0->1,3->4,6->7; free: 2,5,8), Group B (1->2,4->5,7->8; free: 0,3,6), Group C (2->3,5->6,8->0; free: 1,4,7)
+    const freeIdx=[[2,5,8],[0,3,6],[1,4,7]]
+    const intraEdges=[[[0,1],[3,4],[6,7]],[[1,2],[4,5],[7,8]],[[2,3],[5,6],[8,0]]]
+    const rounds=[]
+    // Rounds 0..2: intra-pot 9-cycles + P[0] hosts P[1] & P[2] hosts P[3] on free vertices
+    for(let r=0;r<3;r++){
+      const ms=[]
+      for(let p=0;p<4;p++){
+        for(const [u,v] of intraEdges[r])ms.push([P[p][u],P[p][v]])
+      }
+      for(const u of freeIdx[r]){
+        ms.push([P[0][u],P[1][u]])
+        ms.push([P[2][u],P[3][u]])
+      }
+      rounds.push(ms)
+    }
+    // Round 3: P[1] hosts P[0] (shift != 0) & P[3] hosts P[2] (shift != 0)
+    const s10=rShift(true),s32=rShift(true)
+    const r3=[]
+    for(let i=0;i<9;i++){
+      r3.push([P[1][i],P[0][(i+s10)%9]])
+      r3.push([P[3][i],P[2][(i+s32)%9]])
+    }
+    rounds.push(r3)
+    // Rounds 4..5: (0,2) and (1,3)
+    const [a02,b02]=pickTwoDiff(),[a13,b13]=pickTwoDiff()
+    const r4=[],r5=[]
+    for(let i=0;i<9;i++){
+      r4.push([P[0][i],P[2][(i+a02)%9]])
+      r4.push([P[1][i],P[3][(i+a13)%9]])
+      r5.push([P[2][(i+b02)%9],P[0][i]])
+      r5.push([P[3][(i+b13)%9],P[1][i]])
+    }
+    rounds.push(r4,r5)
+    // Rounds 6..7: (0,3) and (1,2)
+    const [a03,b03]=pickTwoDiff(),[a12,b12]=pickTwoDiff()
+    const r6=[],r7=[]
+    for(let i=0;i<9;i++){
+      r6.push([P[0][i],P[3][(i+a03)%9]])
+      r6.push([P[1][i],P[2][(i+a12)%9]])
+      r7.push([P[3][(i+b03)%9],P[0][i]])
+      r7.push([P[2][(i+b12)%9],P[1][i]])
+    }
+    rounds.push(r6,r7)
+
+    // Score candidate: minimize same-country clashes and >2 opponents from same country
+    let score=0
+    const oppCountryCount=new Map()
+    for(const ms of rounds){
+      for(const [h,a] of ms){
+        const ch=clubCountryOf(h),ca=clubCountryOf(a)
+        if(ch&&ch===ca)score+=10
+        const kh=h+':'+ca,ka=a+':'+ch
+        const nh=(oppCountryCount.get(kh)||0)+1
+        const na=(oppCountryCount.get(ka)||0)+1
+        oppCountryCount.set(kh,nh);oppCountryCount.set(ka,na)
+        if(nh>2)score+=4
+        if(na>2)score+=4
+      }
+    }
+    if(score<bestScore){
+      bestScore=score
+      best=shuffle(rounds)
+      if(score===0)break
+    }
+  }
+  return best
+}
+
+// Exact 6-round Swiss League Phase draw for 36 teams in 6 pots of 6 (UECL):
+// Every team plays 6 unique opponents: 1 from each pot => 3H + 3A.
+function build36x6Draw(pots){
+  let best=null,bestScore=1e9
+  const interSchedule=[
+    // R2..R5: exact 1-factorization of K_6 minus {(0,1),(2,3),(4,5)} where each pot has 2H and 2A
+    [[0,2],[1,4],[5,3]],
+    [[2,4],[3,0],[1,5]],
+    [[4,0],[5,2],[3,1]],
+    [[0,5],[2,1],[4,3]]
+  ]
+  for(let attempt=0;attempt<20;attempt++){
+    const P=pots.map(pot=>shuffle(pot))
+    const rounds=[]
+    // R0 (intra-pot): even hosts odd => even: 1H 0A, odd: 0H 1A
+    const r0=[]
+    for(let p=0;p<6;p++)for(let i=0;i<6;i+=2)r0.push([P[p][i],P[p][i+1]])
+    rounds.push(r0)
+    // R1: (0,1),(2,3),(4,5) with parity flip so everyone reaches 1H 1A
+    const r1=[]
+    for(const [pa,pb] of [[0,1],[2,3],[4,5]]){
+      const sh=Math.floor(Math.random()*3)*2
+      for(let i=0;i<6;i+=2){
+        const j=(i+sh)%6
+        r1.push([P[pb][j+1],P[pa][i]])     // pa even visits pb odd
+        r1.push([P[pa][i+1],P[pb][j]])     // pa odd hosts pb even
+      }
+    }
+    rounds.push(r1)
+    // R2..R5
+    for(const pairs of interSchedule){
+      const rm=[]
+      for(const [hp,ap] of pairs){
+        const sh=Math.floor(Math.random()*6)
+        for(let i=0;i<6;i++)rm.push([P[hp][i],P[ap][(i+sh)%6]])
+      }
+      rounds.push(rm)
+    }
+    let score=0
+    for(const ms of rounds){
+      for(const [h,a] of ms){
+        if(clubCountryOf(h)===clubCountryOf(a))score+=10
+      }
+    }
+    if(score<bestScore){
+      bestScore=score
+      best=shuffle(rounds)
+      if(score===0)break
+    }
+  }
+  return best
+}
+
+function euroPrizeRates(cupId){
+  if(cupId==='ucl')return {part:12.0,win:2.1,draw:0.7,rankStep:0.28,top8:2.0,po:1.0,r16:4.5,qf:6.0,sf:7.5,fin:10.0,champ:5.0}
+  if(cupId==='uel')return {part:4.2,win:0.6,draw:0.2,rankStep:0.10,top8:0.7,po:0.3,r16:1.5,qf:2.2,sf:3.0,fin:4.5,champ:2.5}
+  return {part:2.5,win:0.4,draw:0.13,rankStep:0.06,top8:0.4,po:0.2,r16:0.8,qf:1.2,sf:1.8,fin:2.8,champ:1.5}
+}
+
+function seedEuroLeaguePhase(c,roundsCount=8){
+  const list=c.participants.slice(0,36)
+  c.participants=list
+  const potCount=roundsCount===6?6:4
+  const potSize=36/potCount
+  // Seed by title holder + UEFA coef + club reputation/power
+  const prevWin=s?.euroHolders?.[c.id]
+  const sorted=list.slice().sort((a,b)=>{
+    if(a===prevWin)return -1
+    if(b===prevWin)return 1
+    const ca=(s?.euroCoef?.[a]||0)*1.6+(typeof clubReputation==='function'?clubReputation(a):power(team(a)))
+    const cb=(s?.euroCoef?.[b]||0)*1.6+(typeof clubReputation==='function'?clubReputation(b):power(team(b)))
+    return cb-ca||power(team(b))-power(team(a))
+  })
+  const pots=[]
+  const potOf={}
+  for(let p=0;p<potCount;p++){
+    const arr=sorted.slice(p*potSize,(p+1)*potSize)
+    pots.push(arr)
+    for(const id of arr)potOf[id]=p+1
+  }
+  const scheduleRounds=roundsCount===6?build36x6Draw(pots):build36x8Draw(pots)
+  // Build per-club opponent map for draw card UI
+  const opponents={}
+  for(const id of list)opponents[id]=[]
+  scheduleRounds.forEach((ms,rIdx)=>{
+    for(const [h,a] of ms){
+      opponents[h].push({round:rIdx+1,opp:a,home:true,pot:potOf[a]})
+      opponents[a].push({round:rIdx+1,opp:h,home:false,pot:potOf[h]})
+    }
+  })
+  c.format='uefa_league'
+  c.leagueRounds=roundsCount
+  c.pots=pots
+  c.potOf=potOf
+  c.opponents=opponents
+  c.schedule=scheduleRounds
+  c.table=list.map(id=>({id,pot:potOf[id],n:0,w:0,d:0,l:0,gf:0,ga:0,awayGf:0,points:0}))
+  c.knockout={top8:[],playoffs:[],r16:[],qf:[],sf:[],finalPair:null,phase:'league',leg:0,firstLeg:[],drawLog:[]}
+  c.startWeek=2
+  c.participationPaid=false
+  c.drawSeason=s?.year||2024
+  // Post draw news item!
+  if(s&&Array.isArray(s.worldNews)){
+    const myOpps=opponents[s.id]
+    const extra=myOpps?(' Соперники «'+mine().name+'»: '+myOpps.map(o=>titleOf(o.opp)+' ('+(o.home?'Д':'Г')+')').join(', ')+'.'):''
+    const txt='Жеребьёвка общего этапа '+c.title+' (сезон '+s.year+'/'+(s.year+1)+'): 36 клубов в единой таблице, '+roundsCount+' туров.'+extra
+    s.worldNews.unshift({w:s.week||0,text:txt,cat:'intl'})
+    if(myOpps)note('Жеребьёвка • '+c.title+' (Корзина '+potOf[s.id]+'): '+myOpps.slice(0,4).map(o=>titleOf(o.opp)+' ('+(o.home?'Д':'Г')+')').join(', ')+'…')
+  }
+}
+
+function drawPlayoffPairs(ranked){
+  // UEFA 2024/25+ seeded pairs: {9,10} vs {23,24}, {11,12} vs {21,22}, {13,14} vs {19,20}, {15,16} vs {17,18}
+  // Unseeded (17-24) host Leg 1; Seeded (9-16) host Leg 2.
+  const bands=[
+    [[8,9],[22,23]],
+    [[10,11],[20,21]],
+    [[12,13],[18,19]],
+    [[14,15],[16,17]]
+  ]
+  const pairs=[]
+  for(const [hi,lo] of bands){
+    const sPair=Math.random()<0.5?[ranked[hi[0]].id,ranked[hi[1]].id]:[ranked[hi[1]].id,ranked[hi[0]].id]
+    const uPair=Math.random()<0.5?[ranked[lo[0]].id,ranked[lo[1]].id]:[ranked[lo[1]].id,ranked[lo[0]].id]
+    pairs.push({unseeded:uPair[0],seeded:sPair[0]})
+    pairs.push({unseeded:uPair[1],seeded:sPair[1]})
+  }
+  return pairs
+}
+
+function drawR16Pairs(top8Ids,poWinners){
+  // UEFA seeded pairs {1,2}, {3,4}, {5,6}, {7,8} randomly matched with play-off winners; Top-8 host Leg 2
+  const winners=shuffle(poWinners)
+  const pairs=[]
+  for(let b=0;b<4;b++){
+    const seedA=top8Ids[b*2],seedB=top8Ids[b*2+1]
+    const sPair=Math.random()<0.5?[seedA,seedB]:[seedB,seedA]
+    pairs.push({unseeded:winners[b*2],seeded:sPair[0]})
+    pairs.push({unseeded:winners[b*2+1],seeded:sPair[1]})
+  }
+  return pairs
+}
+
+function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
+  const own=a===s.id||b===s.id
+  const crowd=own?interest(a,b,stage):null
+  if(own){
+    yield {
+      kind:'preview',
+      html:matchBrief(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
+      note:c.title+' · '+label
+    }
+  }else if(secondCup(a,b)){
+    yield {
+      kind:'preview',
+      html:secondPreview(a,b,stage,c.title+' · '+label)+(firstLegRec?row('Первый матч',titleOf(firstLegRec.a)+' '+firstLegRec.x+' : '+firstLegRec.y+' '+titleOf(firstLegRec.b)):''),
+      note:'Второй клуб · '+c.title
+    }
+  }
+  const secSide=!!(s.second&&s.second.id!==s.id&&[a,b].includes(s.second.id))
+  const secAtt=secSide&&!own?secondDemand(a,b,s.second.ticket,stage):null
+  let x,y
+  if(own||secSide){
+    ;[x,y]=match(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
+  }else{
+    const pa=power(team(a)),pb=power(team(b))
+    const delta=(pa-pb)*0.068+(stage==='Финал'?0:0.14)
+    x=goals(clip(1.34+delta,0.22,3.4))
+    y=goals(clip(1.24-delta,0.18,3.2))
+  }
+  secondCupResult(a,b,x,y,stage)
+  c.stats.matches++;c.stats.goals+=x+y
+  const scorers=[]
+  for(const [side,total] of [[a,x],[b,y]]){
+    for(let i=0;i<total;i++){
+      const sc=pickCupScorer(side)
+      recordCupStat(c,sc);scorers.push(sc.name)
+      if(Math.random()<0.75)recordCupStat(c,pickCupScorer(side),true)
+    }
+  }
+  return {a,b,x,y,own,crowd,scorers}
+}
+
+function* stepEuroCup(c,week){
+  if(c.done)return false
+  const rates=euroPrizeRates(c.id)
+  const Lrounds=c.leagueRounds||8
+  const n=c.stages.length
+  const ko=c.knockout
+  // Pay participation fee on first matchday
+  if(!c.participationPaid){
+    c.participationPaid=true
+    if(c.participants.includes(s.id))money(rates.part,'Призовые УЕФА • Общий этап '+c.title)
+  }
+
+  const lines=[]
+  let label=''
+  let stage=''
+
+  // 1) LEAGUE PHASE (stages 0 .. Lrounds-1)
+  if(n<Lrounds){
+    stage='Общий этап'
+    label='Общий этап · тур '+(n+1)+' из '+Lrounds
+    const roundPairs=c.schedule[n]||[]
+    for(const [a,b] of roundPairs){
+      const res=yield* playEuroMatch(c,a,b,stage,label,week,null)
+      const {x,y,own,crowd,scorers}=res
+      const ta=c.table.find(t=>t.id===a),tb=c.table.find(t=>t.id===b)
+      if(ta){ta.n++;ta.gf+=x;ta.ga+=y;if(x>y){ta.w++;ta.points+=3}else if(x===y){ta.d++;ta.points+=1}else ta.l++}
+      if(tb){tb.n++;tb.gf+=y;tb.ga+=x;tb.awayGf=(tb.awayGf||0)+y;if(y>x){tb.w++;tb.points+=3}else if(x===y){tb.d++;tb.points+=1}else tb.l++}
+      const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)
+      lines.push(line)
+      if(own){
+        recordMeeting(a,b,x,y,'')
+        if(a===s.id)money(crowd.gate,'Билеты • '+c.title+' • '+crowd.crowd+' зр.')
+        const myWin=(a===s.id&&x>y)||(b===s.id&&y>x)
+        const myDraw=x===y
+        if(myWin)money(rates.win,'Призовые УЕФА • победа ('+c.title+')')
+        else if(myDraw)money(rates.draw,'Призовые УЕФА • ничья ('+c.title+')')
+        const rec={week,stage:label,title:c.title,a:titleOf(a),b:titleOf(b),x,y,pen:'',win:myWin,scorers,crowd:crowd.crowd}
+        c.stats.userMatches.push(rec);s.cupLog.unshift(rec);if(s.cupLog.length>25)s.cupLog.length=25
+        note(c.title+' • '+line)
+        if(s.last&&s.last.cup){render();toast(c.title+' • '+line);yield {kind:'live'}}
+      }
+    }
+    c.stages.push(lines);c.stageNames.push(label)
+
+    // After final League Phase round -> finalize table, pay rank bonuses, run Play-offs draw!
+    if(n===Lrounds-1){
+      const ranked=euroLeagueRank(c.table)
+      ko.top8=ranked.slice(0,8).map(t=>t.id)
+      ko.eliminated=ranked.slice(24).map(t=>t.id)
+      ko.playoffs=drawPlayoffPairs(ranked)
+      ko.phase='po1'
+      const myPos=ranked.findIndex(t=>t.id===s.id)+1
+      if(myPos>0){
+        const rankBonus=Math.round((37-myPos)*rates.rankStep*100)/100
+        money(rankBonus,'Призовые УЕФА • '+myPos+' место ('+c.title+')')
+        if(myPos<=8){
+          money(rates.top8+rates.r16,'Призовые УЕФА • Топ-8 и 1/8 финала ('+c.title+')')
+          note(c.title+' • '+myPos+' место: прямой выход в 1/8 финала!')
+        }else if(myPos<=24){
+          money(rates.po,'Призовые УЕФА • Стыковые матчи ('+c.title+')')
+          note(c.title+' • '+myPos+' место: выход в стыковые матчи (1/16)!')
+        }else{
+          note(c.title+' • '+myPos+' место: вылет из еврокубков (без перехода в нижние турниры).')
+        }
+      }
+      // Update UEFA coefficients from League Phase performance
+      if(!s.euroCoef)s.euroCoef={}
+      ranked.forEach((t,idx)=>{
+        const gain=t.points*0.5+(idx<8?4:idx<24?1.5:0)
+        s.euroCoef[t.id]=Math.round(((s.euroCoef[t.id]||0)+gain)*10)/10
+      })
+      const poText=ko.playoffs.map(p=>titleOf(p.unseeded)+' — '+titleOf(p.seeded)).join('; ')
+      ko.drawLog.push({stage:'Жеребьёвка стыковых матчей (1/16)',pairs:poText})
+      if(typeof pushWorldNews==='function')pushWorldNews('Жеребьёвка стыковых матчей '+c.title+': '+poText,'intl')
+    }
+    return true
+  }
+
+  // 2) KNOCKOUT PHASE:
+  // Play-offs 1/16 (2 legs) -> R16 (2 legs) -> QF (2 legs) -> SF (2 legs) -> Final (1 leg)
+  const koIdx=n-Lrounds
+  const isFinal=koIdx===8
+  const isSecond=!isFinal&&(koIdx%2===1)
+  const stageMap=['Стыковые матчи (1/16)','Стыковые матчи (1/16)','1/8 финала','1/8 финала','Четвертьфинал','Четвертьфинал','Полуфинал','Полуфинал','Финал']
+  stage=stageMap[koIdx]||'Финал'
+  label=isFinal?'Финал (нейтральное поле)':(stage+(isSecond?' · ответные матчи':' · первые матчи'))
+
+  let pairs=[]
+  if(koIdx===0){
+    ko.firstLeg=[]
+    pairs=ko.playoffs.map(p=>[p.unseeded,p.seeded,null])
+  }else if(koIdx===2){
+    ko.firstLeg=[]
+    pairs=ko.r16.map(p=>[p.unseeded,p.seeded,null])
+  }else if(koIdx===4){
+    ko.firstLeg=[]
+    pairs=ko.qf.map(p=>[p[0],p[1],null])
+  }else if(koIdx===6){
+    ko.firstLeg=[]
+    pairs=ko.sf.map(p=>[p[0],p[1],null])
+  }else if(isSecond){
+    pairs=ko.firstLeg.map(m=>[m.b,m.a,m])
+  }else if(isFinal){
+    pairs=[[ko.finalPair[0],ko.finalPair[1],null]]
+  }
+
+  const winners=[]
+  for(const [a,b,first] of pairs){
+    const res=yield* playEuroMatch(c,a,b,stage,label,week,first)
+    const {x,y,own,crowd,scorers}=res
+    let win=null,pen='',suffix=''
+    if(isFinal){
+      win=x===y?pick([a,b]):x>y?a:b
+      if(x===y)pen=titleOf(win)
+      winners.push(win)
+      suffix=(pen?' • пен. '+pen:'')+' → 🏆 '+titleOf(win)
+    }else if(!isSecond){
+      ko.firstLeg.push({a,b,x,y})
+    }else{
+      const aggA=x+first.y,aggB=y+first.x
+      win=aggA===aggB?pick([a,b]):aggA>aggB?a:b
+      if(aggA===aggB)pen=titleOf(win)
+      winners.push(win)
+      suffix=' • сумма '+aggA+':'+aggB+(pen?' • пен. '+pen:'')+' → '+titleOf(win)
+    }
+    const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+suffix
+    lines.push(line)
+    if(own){
+      recordMeeting(a,b,x,y,pen)
+      if(a===s.id&&!isFinal)money(crowd.gate,'Билеты • '+c.title+' • '+crowd.crowd+' зр.')
+      else if(isFinal)money(crowd.gate*0.5,'Доля билетов финала • '+c.title)
+      const myWin=win===s.id||(!isSecond&&!isFinal&&((a===s.id&&x>y)||(b===s.id&&y>x)))
+      const rec={week,stage:label,title:c.title,a:titleOf(a),b:titleOf(b),x,y,pen,win:myWin,scorers,crowd:crowd.crowd}
+      c.stats.userMatches.push(rec);s.cupLog.unshift(rec);if(s.cupLog.length>25)s.cupLog.length=25
+      note(c.title+' ('+stage+') • '+line)
+      if(s.last&&s.last.cup){
+        s.last.pen=pen
+        if(pen){
+          const lastM=s.last.events[s.last.events.length-1]?.m||90
+          s.last.events.push({m:lastM,type:'ft',i:win===a?0:1,text:'Серия пенальти! Побеждает '+pen+'!',score:[x,y],key:true})
+        }
+        render();toast(c.title+' • '+line);yield {kind:'live'}
+      }
+    }
+  }
+  c.stages.push(lines);c.stageNames.push(label)
+
+  // Post-stage progression & fresh knockout draws
+  if(koIdx===1){
+    // Play-offs complete -> draw R16!
+    ko.r16=drawR16Pairs(ko.top8,winners)
+    if(winners.includes(s.id))money(rates.r16,'Призовые УЕФА • выход в 1/8 финала ('+c.title+')')
+    const txt=ko.r16.map(p=>titleOf(p.unseeded)+' — '+titleOf(p.seeded)).join('; ')
+    ko.drawLog.push({stage:'Жеребьёвка 1/8 финала',pairs:txt})
+    if(typeof pushWorldNews==='function')pushWorldNews('Жеребьёвка 1/8 финала '+c.title+': '+txt,'intl')
+  }else if(koIdx===3){
+    // R16 complete -> draw QF!
+    const sh=shuffle(winners)
+    ko.qf=[[sh[0],sh[1]],[sh[2],sh[3]],[sh[4],sh[5]],[sh[6],sh[7]]]
+    if(winners.includes(s.id))money(rates.qf,'Призовые УЕФА • выход в 1/4 финала ('+c.title+')')
+    const txt=ko.qf.map(p=>titleOf(p[0])+' — '+titleOf(p[1])).join('; ')
+    ko.drawLog.push({stage:'Жеребьёвка 1/4 финала',pairs:txt})
+    if(typeof pushWorldNews==='function')pushWorldNews('Жеребьёвка 1/4 финала '+c.title+': '+txt,'intl')
+  }else if(koIdx===5){
+    // QF complete -> draw SF!
+    const sh=shuffle(winners)
+    ko.sf=[[sh[0],sh[1]],[sh[2],sh[3]]]
+    if(winners.includes(s.id))money(rates.sf,'Призовые УЕФА • выход в 1/2 финала ('+c.title+')')
+    const txt=ko.sf.map(p=>titleOf(p[0])+' — '+titleOf(p[1])).join('; ')
+    ko.drawLog.push({stage:'Жеребьёвка 1/2 финала',pairs:txt})
+    if(typeof pushWorldNews==='function')pushWorldNews('Жеребьёвка 1/2 финала '+c.title+': '+txt,'intl')
+  }else if(koIdx===7){
+    // SF complete -> Final pair!
+    ko.finalPair=[winners[0],winners[1]]
+    if(winners.includes(s.id))money(rates.fin,'Призовые УЕФА • выход в финал ('+c.title+')')
+  }else if(isFinal){
+    const w=winners[0]
+    c.done=true
+    c.win=titleOf(w)
+    c.winId=w
+    c.active=[w]
+    if(!s.euroHolders)s.euroHolders={}
+    s.euroHolders[c.id]=w
+    if(w===s.id){
+      money(rates.champ,'Призовые УЕФА • победа в турнире ('+c.title+')')
+      s.trophies.push([s.year,c.title])
+      note('🏆 Трофей • '+c.title)
+    }
+    if(!Array.isArray(s.hallOfFame))s.hallOfFame=[]
+    s.hallOfFame.unshift({year:s.year,title:c.title,cat:c.cat,win:c.win,national:false})
+    if(s.hallOfFame.length>120)s.hallOfFame.length=120
+    if(!s.euroCoef)s.euroCoef={}
+    if(typeof w==='number')s.euroCoef[w]=Math.round(((s.euroCoef[w]||0)+(c.id==='ucl'?15:c.id==='uel'?10:7))*10)/10
+    if(typeof pushWorldNews==='function')pushWorldNews('🏆 '+c.title+': победитель — '+c.win+'!','intl')
+  }
+  return true
+}
+
+// Legacy 4-group UCL runner kept ONLY for backward-compatibility with old saved games mid-season
 function seedGroups(c){
- c.groups=Array.from({length:4},(_,i)=>c.participants.slice(i*4,i*4+4).map(id=>({id,n:0,points:0,gf:0,ga:0})))
- c.startWeek=2
+  if(c&&c.participants&&c.participants.length>=36){
+    return seedEuroLeaguePhase(c,c.id==='uecl'?6:8)
+  }
+  c.groups=Array.from({length:4},(_,i)=>c.participants.slice(i*4,i*4+4).map(id=>({id,n:0,points:0,gf:0,ga:0})))
+  c.startWeek=2
 }
 function* champions(c,week){
- const n=c.stages.length,group=n<6,second=n===7||n===9
- const stage=group?'Группы · тур '+(n+1):n<8?'Четвертьфинал':'Полуфинал'
- const label=stage+(group?'':second?' · ответные матчи':' · первые матчи')
- const pairs=[],lines=[],winners=[]
- if(group){
-   const order=[[[0,3],[1,2]],[[2,0],[3,1]],[[0,1],[2,3]]][n%3]
-   for(const g of c.groups)for(const [i,j] of order)pairs.push([g[n<3?i:j].id,g[n<3?j:i].id,g])
- }else if(second){
-   for(const m of c.first)pairs.push([m.b,m.a,null,m])
- }else{
-   c.first=[]
-   for(let i=0;i<c.active.length;i+=2)pairs.push([c.active[i],c.active[i+1]])
- }
- for(const [a,b,g,first] of pairs){
-   const own=a===s.id||b===s.id
-   const crowd=own?interest(a,b,stage):null
-   if(own)yield {kind:'preview',html:matchBrief(a,b,stage,c.title+' · '+label)+(first?row('Первая встреча',titleOf(b)+' '+first.x+' : '+first.y+' '+titleOf(a)):''),note:c.title+' · '+label}
-   else if(secondCup(a,b))yield {kind:'preview',html:secondPreview(a,b,stage,c.title+' · '+label)+(first?row('Первая встреча',titleOf(b)+' '+first.x+' : '+first.y+' '+titleOf(a)):''),note:'Второй клуб · '+c.title}
-   const [x,y]=match(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:null)
-   secondCupResult(a,b,x,y,stage)
-   let win=x===y?null:x>y?a:b,pen='',suffix=''
-   if(group){
-     for(const [id,f,against] of [[a,x,y],[b,y,x]]){
-       const t=g.find(v=>v.id===id)
-       t.n++;t.gf+=f;t.ga+=against;t.points+=f>against?3:f===against?1:0
-     }
-   }else if(!second)c.first.push({a,b,x,y})
-   else{
-     const A=x+first.y,B=y+first.x
-     win=A===B?pick([a,b]):A>B?a:b
-     if(A===B)pen=titleOf(win)
-     winners.push(win)
-     suffix=' • сумма '+A+':'+B+(pen?' • пен. '+pen:'')+' → '+titleOf(win)
-   }
-   c.stats.matches++;c.stats.goals+=x+y
-   const scorers=[]
-   for(const [side,total] of [[a,x],[b,y]])for(let i=0;i<total;i++){
-     const scorer=pickCupScorer(side)
-     recordCupStat(c,scorer);scorers.push(scorer.name)
-     if(Math.random()<.75)recordCupStat(c,pickCupScorer(side),true)
-   }
-   const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+suffix
-   lines.push(line)
-   if(own){
-     recordMeeting(a,b,x,y,pen)
-     if(a===s.id)money(crowd.gate,'Билеты • ЛЧ • '+crowd.crowd+' зр.')
-     const rec={week,stage:label,title:c.title,a:titleOf(a),b:titleOf(b),x,y,pen,win:win===s.id,scorers,crowd:crowd.crowd}
-     c.stats.userMatches.push(rec);s.cupLog.unshift(rec);s.cupLog=s.cupLog.slice(0,25)
-     if(win===s.id&&(group||second))money(1.8,'ЛЧ • '+label)
-     note('ЛЧ • '+line)
-     if(s.last&&s.last.cup){
-       s.last.pen=pen
-       if(pen){
-         const lastM=s.last.events[s.last.events.length-1]?.m||90
-         s.last.events.push({m:lastM,type:'ft',i:win===a?0:1,text:'Серия пенальти! Побеждает '+pen+'!',score:[x,y],key:true})
-       }
-       render();toast('ЛЧ • '+line)
-       yield {kind:'live'}
-     }
-   }
- }
- if(n===5){
-   const [A,B,C,D]=c.groups.map(groupRank)
-   c.active=[A[1],B[0],C[1],D[0],B[1],A[0],D[1],C[0]].map(v=>v.id)
- }else if(second){c.active=winners;c.first=[]}
- c.stages.push(lines);c.stageNames.push(label)
- return true
+  if(c.format==='uefa_league')return yield* stepEuroCup(c,week)
+  const n=c.stages.length,group=n<6,second=n===7||n===9
+  const stage=group?'Группы · тур '+(n+1):n<8?'Четвертьфинал':'Полуфинал'
+  const label=stage+(group?'':second?' · ответные матчи':' · первые матчи')
+  const pairs=[],lines=[],winners=[]
+  if(group){
+    const order=[[[0,3],[1,2]],[[2,0],[3,1]],[[0,1],[2,3]]][n%3]
+    for(const g of c.groups)for(const [i,j] of order)pairs.push([g[n<3?i:j].id,g[n<3?j:i].id,g])
+  }else if(second){
+    for(const m of c.first)pairs.push([m.b,m.a,null,m])
+  }else{
+    c.first=[]
+    for(let i=0;i<c.active.length;i+=2)pairs.push([c.active[i],c.active[i+1]])
+  }
+  for(const [a,b,g,first] of pairs){
+    const res=yield* playEuroMatch(c,a,b,stage,label,week,first)
+    const {x,y,own,crowd,scorers}=res
+    let win=x===y?null:x>y?a:b,pen='',suffix=''
+    if(group){
+      for(const [id,f,against] of [[a,x,y],[b,y,x]]){
+        const t=g.find(v=>v.id===id)
+        t.n++;t.gf+=f;t.ga+=against;t.points+=f>against?3:f===against?1:0
+      }
+    }else if(!second)c.first.push({a,b,x,y})
+    else{
+      const A=x+first.y,B=y+first.x
+      win=A===B?pick([a,b]):A>B?a:b
+      if(A===B)pen=titleOf(win)
+      winners.push(win)
+      suffix=' • сумма '+A+':'+B+(pen?' • пен. '+pen:'')+' → '+titleOf(win)
+    }
+    const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+suffix
+    lines.push(line)
+    if(own){
+      recordMeeting(a,b,x,y,pen)
+      if(a===s.id)money(crowd.gate,'Билеты • ЛЧ • '+crowd.crowd+' зр.')
+      const rec={week,stage:label,title:c.title,a:titleOf(a),b:titleOf(b),x,y,pen,win:win===s.id,scorers,crowd:crowd.crowd}
+      c.stats.userMatches.push(rec);s.cupLog.unshift(rec);s.cupLog=s.cupLog.slice(0,25)
+      if(win===s.id&&(group||second))money(1.8,'ЛЧ • '+label)
+      note('ЛЧ • '+line)
+      if(s.last&&s.last.cup){render();toast('ЛЧ • '+line);yield {kind:'live'}}
+    }
+  }
+  if(n===5){
+    const [A,B,C,D]=c.groups.map(groupRank)
+    c.active=[A[1],B[0],C[1],D[0],B[1],A[0],D[1],C[0]].map(v=>v.id)
+  }else if(second){c.active=winners;c.first=[]}
+  c.stages.push(lines);c.stageNames.push(label)
+  return true
 }
+
 function regulations(c){
- const text=c.groups?'Четыре группы по четыре клуба, каждый играет дома и в гостях. Победа — 3 очка, ничья — 1. При равенстве учитываются разница мячей, забитые голы, затем название клуба. Два лучших выходят в четвертьфинал. В четвертьфинале и полуфинале считаем сумму двух матчей без правила выездного гола. При равенстве — пенальти. Финал состоит из одного матча.':'Игра на вылет до одного победителя. При неполной сетке часть участников по жребию пропускает первый раунд. При ничьей победителя определяет серия пенальти. В следующем раунде проводится новая жеребьёвка.'
- return '<details class="line"><summary>Регламент • '+c.participants.length+' участников</summary><p>'+(['ucl','uel','uecl'].includes(c.id)?'В каждой из трёх европейских лиг по 16 мест. Чемпионы проходят в ЛЧ. Три дополнительные путёвки получают сильнейшие вице-чемпионы. Далее ЛЕ и ЛК получают по одной команде от каждой лиги плюс по три дополнительные путёвки для тех же лиг. В первом сезоне и для фоновых лиг используется сила составов. ':'')+text+'</p></details>'+(c.groups?c.groups.map((g,i)=>'<h3>Группа '+('ABCD'[i])+'</h3>'+tbl('Клуб|И|Мячи|О',groupRank(g).map((t,k)=>'<tr><td class="'+(k<2?'green':'')+'">'+titleOf(t.id)+'</td><td>'+t.n+'</td><td>'+t.gf+' : '+t.ga+'</td><td><b>'+t.points+'</b></td></tr>').join(''))).join(''):'')
+  if(c.format==='uefa_league'){
+    const Lrounds=c.leagueRounds||8
+    const potCount=Lrounds===6?6:4
+    const ranked=euroLeagueRank(c.table||[])
+    const myOpps=c.opponents?.[s.id]
+    const drawCard=myOpps?('<div class="line"><label>Жеребьёвка «'+escapeText(mine().name)+'» (Корзина '+c.potOf[s.id]+', '+Lrounds+' соперников)</label><div class="row wrap" style="gap:6px">'+
+      myOpps.map(o=>{
+        const played=c.stages.length>=o.round
+        return '<span class="chip" style="border:1px solid '+(played?'#4ade80':'#334155')+'">Тур '+o.round+' · '+(o.home?'🏠 Д':'✈ Г')+' · <b>'+escapeText(titleOf(o.opp))+'</b> <small>(К'+o.pot+')</small></span>'
+      }).join('')+'</div></div>'):''
+    const nextRoundIdx=c.stages.length
+    const upcomingHtml=(nextRoundIdx<Lrounds&&c.schedule?.[nextRoundIdx])?('<details class="line"><summary>Ближайший тур общего этапа (Тур '+(nextRoundIdx+1)+' из '+Lrounds+' · 18 матчей)</summary><div style="margin-top:6px">'+
+      c.schedule[nextRoundIdx].map(([h,a])=>'<div class="mini '+(h===s.id||a===s.id?'green':'')+'" style="padding:2px 0">'+escapeText(titleOf(h))+' — '+escapeText(titleOf(a))+'</div>').join('')+
+    '</div></details>'):''
+    const legend='<div class="row wrap" style="gap:8px;margin:8px 0;font-size:12px">'+
+      '<span class="chip" style="background:#143826;color:#4ade80">1–8 · 1/8 финала (сеяные)</span>'+
+      '<span class="chip" style="background:#2d2a14;color:#facc15">9–24 · Стыковые матчи (1/16)</span>'+
+      '<span class="chip" style="background:#33181c;color:#f87171">25–36 · Вылет (без перехода)</span>'+
+    '</div>'
+    const tblHtml='<div class="overflow24" style="max-height:520px;overflow:auto">'+
+      tbl('#|Клуб|Корз.|И|В|Н|П|Мячи|РМ|О',ranked.map((t,idx)=>{
+        const pos=idx+1
+        const zoneColor=pos<=8?'#143826':pos<=24?'#262414':'#2b161a'
+        const posBadge=pos<=8?'#4ade80':pos<=24?'#facc15':'#f87171'
+        const isMe=t.id===s.id
+        const gd=t.gf-t.ga
+        return '<tr class="'+(isMe?'me':'')+'" style="'+(isMe?'':'background:'+zoneColor)+'">'+
+          '<td><b style="color:'+posBadge+'">'+pos+'</b></td>'+
+          '<td class="left">'+(isMe?'<b>':'')+escapeText(titleOf(t.id))+(isMe?'</b>':'')+'</td>'+
+          '<td><small>К'+(t.pot||c.potOf?.[t.id]||'-')+'</small></td>'+
+          '<td>'+t.n+'</td><td>'+t.w+'</td><td>'+t.d+'</td><td>'+t.l+'</td>'+
+          '<td>'+t.gf+':'+t.ga+'</td><td>'+(gd>0?'+':'')+gd+'</td><td><b>'+t.points+'</b></td>'+
+        '</tr>'
+      }).join(''))+'</div>'
+    const ko=c.knockout||{}
+    let koHtml=''
+    if(ko.drawLog&&ko.drawLog.length){
+      koHtml='<div class="line"><label>Жеребьёвки и сетка плей-офф</label>'+
+        ko.drawLog.map(d=>'<div class="mini" style="padding:3px 0"><b>'+escapeText(d.stage)+':</b> '+escapeText(d.pairs)+'</div>').join('')+
+        (ko.finalPair?'<div class="mini green" style="padding:3px 0"><b>Финал:</b> '+escapeText(titleOf(ko.finalPair[0]))+' — '+escapeText(titleOf(ko.finalPair[1]))+'</div>':'')+
+      '</div>'
+    }
+    return '<details class="line"><summary>Регламент УЕФА (действующий формат · 36 клубов, единая таблица)</summary><p>Единая таблица на 36 команд ('+potCount+' корзин по '+(36/potCount)+' клубов). Каждый сезон проводится новая случайная жеребьёвка: каждый клуб играет '+Lrounds+' туров с '+Lrounds+' разными соперниками ('+(Lrounds/2)+' дома, '+(Lrounds/2)+' в гостях). Места 1–8 выходят напрямую в 1/8 финала, места 9–24 играют двухматчевые стыки (1/16), места 25–36 вылетают без перехода в нижние еврокубки. В плей-офф проводятся отдельные жеребьёвки пар (9/10 против 23/24 и т.д.). Финал — один матч на нейтральном поле.</p></details>'+
+      drawCard+upcomingHtml+legend+tblHtml+koHtml
+  }
+  const text=c.groups?'Четыре группы по четыре клуба (сохранение старого формата). Со следующего сезона турнир автоматически перейдёт на действующий формат УЕФА (единая таблица на 36 команд).':'Игра на вылет до одного победителя с новой случайной жеребьёвкой каждый сезон и раунд. При ничьей — серия пенальти.'
+  return '<details class="line"><summary>Регламент • '+c.participants.length+' участников</summary><p>'+text+'</p></details>'+(c.groups?c.groups.map((g,i)=>'<h3>Группа '+('ABCD'[i])+'</h3>'+tbl('Клуб|И|Мячи|О',groupRank(g).map((t,k)=>'<tr><td class="'+(k<2?'green':'')+'">'+titleOf(t.id)+'</td><td>'+t.n+'</td><td>'+t.gf+' : '+t.ga+'</td><td><b>'+t.points+'</b></td></tr>').join(''))).join(''):'')
 }
+
 function seasonAwards(l){
- const teamsByRank=table(l)
- const eligible=teamsByRank.flatMap(c=>c.players.map(p=>({p,c,st:pst(p)}))).filter(x=>x.st.mins>0)
- const minimum=Math.floor(rounds(s.id)*30)
- const awards=teamsByRank.slice(0,3).map((c,i)=>[['🥇 Чемпион','🥈 Серебро','🥉 Бронза'][i],c.name,pts(c)+' очк.'])
- function prize(name,filter,value,unit){
-   const first=eligible.filter(filter).sort((a,b)=>value(b)-value(a)||a.st.mins-b.st.mins||a.p.uid-b.p.uid)[0]
-   if(first)awards.push([name,first.p.n+' · '+first.c.name,value(first)+unit])
- }
- prize('Золотая бутса',t=>t.st.g>0,t=>t.st.g,' гол.')
- prize('Лучший ассистент',t=>t.st.a>0,t=>t.st.a,' асс.')
- prize('Игрок сезона',t=>t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
- prize('Лучший молодой игрок',t=>t.p.age<=21&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
- prize('Лучший вратарь',t=>t.p.p==='в'&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
- return awards
+  const teamsByRank=table(l)
+  const eligible=teamsByRank.flatMap(c=>c.players.map(p=>({p,c,st:pst(p)}))).filter(x=>x.st.mins>0)
+  const minimum=Math.floor(rounds(s.id)*30)
+  const awards=teamsByRank.slice(0,3).map((c,i)=>[['🥇 Чемпион','🥈 Серебро','🥉 Бронза'][i],c.name,pts(c)+' очк.'])
+  function prize(name,filter,value,unit){
+    const first=eligible.filter(filter).sort((a,b)=>value(b)-value(a)||a.st.mins-b.st.mins||a.p.uid-b.p.uid)[0]
+    if(first)awards.push([name,first.p.n+' · '+first.c.name,value(first)+unit])
+  }
+  prize('Золотая бутса',t=>t.st.g>0,t=>t.st.g,' гол.')
+  prize('Лучший ассистент',t=>t.st.a>0,t=>t.st.a,' асс.')
+  prize('Игрок сезона',t=>t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
+  prize('Лучший молодой игрок',t=>t.p.age<=21&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
+  prize('Лучший вратарь',t=>t.p.p==='в'&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
+  return awards
 }
 function ceremony(year){
- if(!year?.awards)return ''
- return '<section class="awards24"><small>'+L[league(s.id)]+' · '+year.year+'/'+(year.year+1)+'</small><h2>Награды сезона</h2>'+year.awards.map(([award,winner,value])=>row(award,'<b>'+escapeText(winner)+'</b><small>'+value+'</small>')).join('')+'<small>Оценки учитываются от '+Math.floor(rounds(s.id)*30)+' минут в лиге. Молодые игроки — до 21 года включительно. При равенстве показателей выше игрок с меньшим числом минут, затем с меньшим номером в базе.</small></section>'
+  if(!year?.awards)return ''
+  return '<section class="awards24"><small>'+L[league(s.id)]+' · '+year.year+'/'+(year.year+1)+'</small><h2>Награды сезона</h2>'+year.awards.map(([award,winner,value])=>row(award,'<b>'+escapeText(winner)+'</b><small>'+value+'</small>')).join('')+'<small>Оценки учитываются от '+Math.floor(rounds(s.id)*30)+' минут в лиге. Молодые игроки — до 21 года включительно. При равенстве показателей выше игрок с меньшим числом минут, затем с меньшим номером в базе.</small></section>'
 }
 
 const duties={

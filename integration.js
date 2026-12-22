@@ -6,14 +6,14 @@ function finance(){
   let stWages=s.staff?sum(s.staff.map(x=>x.wage)):0
   let spObj=SPONSORS.find(z=>z.id===s.sponsor)
   let commMult=1+((s.staff?.find(x=>x.id==='comm')?.lvl||1)-1)*0.1
-  let tvAndSp=(.42+(league(s.id)===1?.33:.12)+(spObj?spObj.perRound:0))*commMult
+  let tvBase=typeof tvRightsByTier==='function'?tvRightsByTier(s.id):(.42+(league(s.id)===1?.33:.12));let smBase=typeof sponsorMerchIncome==='function'?sponsorMerchIncome(s.id):0;let tvAndSp=(tvBase+(spObj?spObj.perRound:0))*commMult+smBase
   let distInc=eff.income*commMult
   let netSeason=sum(s.ledger.map(x=>x[2]))
   return '<div class="stats">'+
     card('Касса клуба',fmt(s.cash),'Личный капитал '+fmt(s.wallet))+
     card('Доходы / тур (база)','+'+fmt(tvAndSp+distInc),'ТВ+спонсор '+fmt(tvAndSp)+' • Квартал '+fmt(distInc))+
     card('Расходы / тур','−'+fmt(cost()),'Игроки '+fmt(plWages)+' • Штаб '+fmt(stWages)+' • Квартал '+fmt(eff.maint))+
-    card('Итог за сезон',(netSeason>=0?'+':'')+fmt(netSeason),'Стоимость клуба '+fmt(valuation()))+
+    card('Репутация / Стоимость',(typeof clubReputation==='function'?clubReputation(s.id)+'/100 • ':'')+fmt(valuation()),'Итог сезона '+(netSeason>=0?'+':'')+fmt(netSeason))+
     '</div>'+
     cashPanel()+grid(
       box('Структура экономики',

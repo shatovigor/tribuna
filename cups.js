@@ -77,6 +77,7 @@ function recordCupStat(cup,scorer,isAssist=false){
 
 function* stepCupRound(cup,weekLabel){
   if(cup.done||cup.active.length<=1){cup.done=true;return false}
+  if(cup.format==='uefa_league')return yield* stepEuroCup(cup,weekLabel)
   if(cup.groups&&cup.stages.length<10)return yield* champions(cup,weekLabel)
   let active=cup.active
   let count=Math.min(active.length/2,active.length-2**Math.floor(Math.log2(active.length)))||active.length/2
@@ -163,28 +164,73 @@ function seedClubsByLeague(ls,start,n){
   return out
 }
 
+function buildEuroQualifiers(){
+  const queues=euro.map(l=>({l,clubs:seedClubsByLeague([l],0,12)}))
+  const used=new Set()
+  const takeFrom=(lg,count,out)=>{
+    const q=queues.find(x=>x.l===lg)
+    if(!q)return
+    while(count>0&&q.clubs.length&&out.length<36){
+      const id=q.clubs.shift()
+      if(!used.has(id)){used.add(id);out.push(id);count--}
+    }
+  }
+  const fillTo36=(out)=>{
+    // Fill remaining slots by strongest available clubs from European leagues
+    const rest=[]
+    for(const q of queues){
+      for(const id of q.clubs)if(!used.has(id))rest.push(id)
+    }
+    rest.sort((a,b)=>power(team(b))-power(team(a)))
+    for(const id of rest){
+      if(out.length>=36)break
+      if(!used.has(id)){used.add(id);out.push(id)}
+    }
+  }
+  const uclList=[]
+  // Title holders (UCL & UEL winners) enter UCL automatically
+  for(const holderId of [s.euroHolders?.ucl,s.euroHolders?.uel]){
+    if(typeof holderId==='number'&&team(holderId)&&!used.has(holderId)&&uclList.length<36){
+      used.add(holderId);uclList.push(holderId)
+    }
+  }
+  // Realistic UEFA allocation across European top tiers (sum ~34, then fill to 36)
+  const uclQuotas=[[1,5],[2,4],[3,4],[4,4],[5,4],[0,3],[6,2],[7,2],[8,2],[9,2],[14,1],[15,1],[18,1]]
+  for(const [lg,cnt] of uclQuotas)takeFrom(lg,cnt,uclList)
+  fillTo36(uclList)
+
+  const uelList=[]
+  if(typeof s.euroHolders?.uecl==='number'&&team(s.euroHolders.uecl)&&!used.has(s.euroHolders.uecl)){
+    used.add(s.euroHolders.uecl);uelList.push(s.euroHolders.uecl)
+  }
+  const uelQuotas=[[1,3],[2,3],[3,3],[4,3],[5,3],[0,3],[6,3],[7,3],[8,2],[9,2],[14,2],[15,2],[18,2]]
+  for(const [lg,cnt] of uelQuotas)takeFrom(lg,cnt,uelList)
+  fillTo36(uelList)
+
+  const ueclList=[]
+  const ueclQuotas=[[1,2],[2,2],[3,2],[4,2],[5,2],[0,3],[6,3],[7,3],[8,3],[9,3],[14,3],[15,3],[18,3]]
+  for(const [lg,cnt] of ueclQuotas)takeFrom(lg,cnt,ueclList)
+  fillTo36(ueclList)
+  return {uclList,uelList,ueclList}
+}
+
 function initCups(){
   if(!s)return
   let myL=league(s.id)
-  const entries=euro.map(l=>seedClubsByLeague([l],0,6))
-  const uclList=entries.map(p=>p.shift())
-  const additional=entries.slice().sort((a,b)=>power(team(b[0]))-power(team(a[0])))
-  for(const row of additional.slice(0,16-uclList.length))uclList.push(row.shift())
-  const uelList=entries.map(p=>p.shift())
-  for(const row of additional.slice(0,16-uelList.length))uelList.push(row.shift())
-  const ueclList=entries.map(p=>p.shift())
-  for(const row of additional.slice(0,16-ueclList.length))ueclList.push(row.shift())
+  const {uclList,uelList,ueclList}=buildEuroQualifiers()
+  const domParticipants=(()=>{
+    const pyr=typeof PYRAMIDS!=='undefined'?PYRAMIDS.find(p=>p.tiers.includes(myL)):null
+    if(!pyr)return teams(myL).map(c=>c.i)
+    const all=pyr.tiers.flatMap(t=>teams(t).map(c=>c.i))
+    return [s.id,...shuffle(all.filter(id=>id!==s.id))].slice(0,32)
+  })()
+  const domTitle='Кубок страны • '+((typeof PYRAMIDS!=='undefined'&&PYRAMIDS.find(p=>p.tiers.includes(myL)))?.country||L[myL])
+  const domCup=createBracket('dom_'+myL,domTitle,'domestic',domParticipants,false,3)
   let list=[
-    createBracket('dom_'+myL,'Кубок страны • '+((typeof PYRAMIDS!=='undefined'&&PYRAMIDS.find(p=>p.tiers.includes(myL)))?.country||L[myL]),'domestic',(()=>{
-      const pyr=typeof PYRAMIDS!=='undefined'?PYRAMIDS.find(p=>p.tiers.includes(myL)):null
-      if(!pyr)return teams(myL).map(c=>c.i)
-      const all=pyr.tiers.flatMap(t=>teams(t).map(c=>c.i))
-      const pick32=[s.id,...all.filter(id=>id!==s.id)].slice(0,32)
-      return pick32
-    })(),false,3),
-    createBracket('ucl','Лига чемпионов УЕФА','euro',uclList.slice(0,16),false,2),
-    createBracket('uel','Лига Европы УЕФА','euro',uelList.slice(0,16),false,3),
-    createBracket('uecl','Лига конференций УЕФА','euro',ueclList.slice(0,16),false,7),
+    domCup,
+    createBracket('ucl','Лига чемпионов УЕФА','euro',uclList,false,2),
+    createBracket('uel','Лига Европы УЕФА','euro',uelList,false,2),
+    createBracket('uecl','Лига конференций УЕФА','euro',ueclList,false,2),
     createBracket('lib','Кубок Либертадорес','world',[...seedClubsByLeague([10,11],0,4),...guests[1]].slice(0,16),false,7),
     createBracket('afc','Лига чемпионов АФК','world',[...seedClubsByLeague([13,16,17],0,3),...guests[3]].slice(0,16),false,7),
     createBracket('concacaf','Кубок чемпионов КОНКАКАФ','world',[...seedClubsByLeague([12,19],0,4),...guests[2]].slice(0,8),false,11),
@@ -194,11 +240,15 @@ function initCups(){
     createBracket('copa','Кубок Америки','national',nationEvents[1][1].split(','),true,11),
     createBracket('worldcup','Чемпионат мира (с РФ)','national',nationEvents.flatMap(x=>x[1].split(',')).slice(0,32),true,15),
   ]
-  // Also add domestic cups for top 4 major leagues for world richness
   for(let l of [0,1,2,3,4]){
     if(l!==myL&&activeLeague(l))list.push(createBracket('dom_'+l,'Кубок страны • '+L[l],'domestic',teams(l).map(c=>c.i),false,7))
   }
-  seedGroups(list.find(c=>c.id==='ucl'))
+  seedEuroLeaguePhase(list.find(c=>c.id==='ucl'),8)
+  seedEuroLeaguePhase(list.find(c=>c.id==='uel'),8)
+  seedEuroLeaguePhase(list.find(c=>c.id==='uecl'),6)
+  if(Array.isArray(s.worldNews)){
+    s.worldNews.unshift({w:s.week||0,text:'Жеребьёвка '+domTitle+' (сезон '+s.year+'/'+(s.year+1)+'): '+domCup.participants.length+' клубов, старт в туре 3.',cat:'intl'})
+  }
   s.cups=list
   s.cupWindowDone=0
   if(!Array.isArray(s.cupLog))s.cupLog=[]
@@ -208,10 +258,13 @@ function initCups(){
 
 function* advanceCupsWindow(week){
   if(!s||!Array.isArray(s.cups)||!s.cups.length)initCups()
-  const cl=s.cups.find(c=>c.id==='ucl')
-  if(cl?.groups&&!cl.done&&week%2===0&&cl.lastWindow!==week){
-    cl.lastWindow=week
-    yield* stepCupRound(cl,week)
+  if(week%2===0){
+    for(const ec of s.cups){
+      if((ec.format==='uefa_league'||ec.groups)&&!ec.done&&ec.lastWindow!==week&&week>=ec.startWeek){
+        ec.lastWindow=week
+        yield* stepCupRound(ec,week)
+      }
+    }
   }
   const windows=[3,7,11,15,19,23,27,31,35]
   if(!windows.includes(week))return
@@ -219,7 +272,7 @@ function* advanceCupsWindow(week){
   s.cupWindowDone=week
   let played=0
   for(let c of s.cups){
-    if(!c.groups&&!c.done&&week>=c.startWeek){
+    if(c.format!=='uefa_league'&&!c.groups&&!c.done&&week>=c.startWeek){
       if(yield* stepCupRound(c,week))played++
     }
   }
@@ -255,7 +308,7 @@ function* finishSeason(){
   s.qualification=tables.map((t,i)=>activeLeague(i)?t.map(c=>c.i):null)
   if(r===1)s.trophies.push([s.year,L[l]])
   // Finish all remaining stages of all active cups
-  for(let guard=0;guard<16;guard++){
+  for(let guard=0;guard<24;guard++){
     let any=false
     for(let c of s.cups){
       if(!c.done){yield* stepCupRound(c,s.week);any=true}
@@ -336,7 +389,7 @@ function cups(){
   }
 
   let info=box('Международный календарь и статистика турниров',
-    '<p class="mini">Лига чемпионов проходит каждые два тура. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
+    '<p class="mini">Еврокубки УЕФА (ЛЧ, ЛЕ, ЛК — действующий формат: единая таблица на 36 клубов, 8/6 туров + стыки 1/16 и плей-офф) проходят по чётным турам. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
   )
   return info+userCupHtml+grid(box('Турниры ('+filtered.length+')','<div class="build-list">'+listHtml+'</div>'),detailHtml)
 }

@@ -82,24 +82,28 @@ h = (h
     .replace('([n,p,m,g],k)=>({n,p,m,g,r:clip', '([n,p,m,g,rate],k)=>({n,p,m,g,r:rate??clip')
     .replace('12*m/(rounds(i)*90)', '12*m/((i<16?30:i<20?34:38)*90)')
     .replace('s={id,year:', 's={id,trophies:[],strategy:0,limit:30,wallet:80,cap:2,mode:0,autoLive:true,year:')
-    .replace('season();page=0;', 'ensureV2();season();page=0;')
+    .replace('season();page=0;', 'ensureV2();season();initCups();page=0;')
 )
 
 between('function schedule(l){', 'function season(){', """function schedule(l){
-  let a=teams(l).map(c=>c.i),out=[];if(a.length%2)a.push(-1)
+  let a=teams(l).map(c=>c.i)
+  for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+  let out=[];if(a.length%2)a.push(-1)
   let n=a.length
+  const baseFlip=Math.random()<0.5
   for(let k=0;k<n-1;k++){
     let r=[]
     for(let j=0;j<n/2;j++){
       let u=a[j],v=a[n-1-j]
       if(u===-1||v===-1)continue
-      let flip=j===0?(k%2===1):((j%2)===1)
+      let flip=(j===0?(k%2===1):((j%2)===1))^baseFlip
       r.push(flip?[v,u]:[u,v])
     }
     out.push(r)
     a.splice(1,0,a.pop())
   }
-  return out.concat(out.map(r=>r.map(([u,v])=>[v,u])))
+  const secondHalf=out.map(r=>r.map(([u,v])=>[v,u]))
+  return Math.random()<0.5?out.concat(secondHalf):secondHalf.concat(out)
 }
 """)
 
@@ -117,7 +121,7 @@ h = h.replace(
 )
 
 h = (h
-    .replace('if(s.done){s.year++;ensureV2();season();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();page=0;render();return}')
+    .replace('if(s.done){s.year++;ensureV2();season();initCups();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();return}')
     .replace('home=pair[0]', 'home=pair?.[0]')
     .replace('for(let j of [0,1])', 'for(let j=0;j<L.length;j++)')
     .replace('let [a,b,x,y,names]=pair,result=', """s.plan=null
@@ -129,7 +133,7 @@ let [a,b,x,y,names]=pair,result=""")
     .replace("let crowd=Math.round(s.seat*1000*clip(.43+s.fan*.009-(s.ticket-20)*.014,.18,1))",
              "let effD=districtEffects(),commMult=1+((s.staff?.find(x=>x.id==='comm')?.lvl||1)-1)*0.1;let crowd=ticketCrowd(s.ticket)")
     .replace("money(.42+league(s.id)*.33+[0,.28,.08][s.sponsor],'ТВ и спонсор')",
-             "let spObj=SPONSORS.find(z=>z.id===s.sponsor);let spPay=(spObj?spObj.perRound:0)+(spObj&&spObj.rule==='attack'&&home?(x*0.12):0);money((.42+(league(s.id)===1?.33:.12)+spPay)*commMult,'ТВ и спонсор');if(effD.income>0)money(effD.income*commMult,'Доход клубного квартала')")
+             "let spObj=SPONSORS.find(z=>z.id===s.sponsor);let spPay=(spObj?spObj.perRound:0)+(spObj&&spObj.rule==='attack'&&home?(x*0.12):0);money(((typeof tvRightsByTier==='function'?tvRightsByTier(s.id):(.42+(league(s.id)===1?.33:.12)))+spPay)*commMult,'ТВ и спонсор');if(effD.income>0)money(effD.income*commMult,'Доход клубного квартала')")
     .replace("s.fan=clip(s.fan+2*result+(home?(s.ticket>38?-2:s.ticket<20?1:0):0),10,100)",
              "let acadPlayed=mine().players.filter(p=>p.academy&&pst(p).apps>0).length;s.fan=clip(s.fan+2*result+(home?(s.ticket>38?-2:s.ticket<20?1:0):0)+(acadPlayed>=2&&result>=0?1:0),10,100)")
     .replace("money(5,'Экстренный взнос владельца')", "s.wallet-=5;money(5,'Экстренный взнос владельца')")
@@ -139,13 +143,13 @@ DLR = chr(36)
 h = (h
     .replace('onclick="advance()"', 'onclick="nextRound()"')
     .replace('Кубок двух лиг', 'континентальный кубок')
-    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь']")
-    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈','◷']")
+    .replace("'Карьера']", "'Карьера','Стратегия','Менеджер','Квартал','Статистика','Общение','Календарь','Сетевая игра']")
+    .replace("'◫','◎']", "'◫','◎','◇','✦','⬡','▦','◈','◷','⊕']")
     .replace(
         "tabs.map((t,i)=>(i===0?'<label>Клуб</label>':i===4?'<label>Сезон</label>':'')+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:19px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷'][i]+'</span>'+t+'</button>').join('')",
-        "[0,13,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===5?'<label>Команда</label>':idx===9?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
+        "[0,13,14,10,8,12,9,11,2,3,1,4,5,6,7].map((i,idx)=>{let t=tabs[i];let lbl=idx===0?'<label>Владелец</label>':idx===6?'<label>Команда</label>':idx===10?'<label>Сезон</label>':'';return lbl+'<button class=\"'+(i===page?'active':'')+'\" onclick=\"go('+i+')\"><span style=\"font-size:18px;width:20px\">'+['⊞','☷','♙','⇄','▤','☆','◫','◎','◇','✦','⬡','▦','◈','◷','⊕'][i]+'</span>'+t+(i===0&&s.unreadEvents?' <span class=\"badge-acad\">'+s.unreadEvents+'</span>':'')+'</button>'}).join('')"
     )
-    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage][page]()')
+    .replace('finance,career][page]()', 'finance,career,owner,manager,districtPage,statsPage,npcPage,calendarPage,multiplayerPage][page]()')
     .replace(":'Сезон завершён • '+rank()+' место'", ":s.done?'Сезон завершён • '+rank()+' место':'Свободный тур'")
     .replace('<label>' + DLR + '{L[l]}</label>', '<label>' + DLR + '{L[l]}' + DLR + "{s.id===19?'　/　Юрга • Кемеровская область':''}</label>")
     .replace("grid(box('Повестка владельца'", "weekDesk()+dashboard()+grid(box('Повестка владельца'")
@@ -156,7 +160,7 @@ h = (h
     .replace("'<span class=\"chip\">'+p.p.toUpperCase()+'</span> '+p.n", "'<span class=\"chip\">'+p.p.toUpperCase()+'</span> <a href=\"#\" onclick=\"event.preventDefault();playerModal('+c.i+','+p.uid+')\">'+p.n+'</a>'+(p.academy?' <small class=\"green\">★В</small>':'')")
     .replace("p.r+'</b></td><td>'", "p.r+'</b></td><td>'+Math.round(fresh(p))+'%</td><td>'")
     .replace("s.cash<price(p)||", "!afford(p)||")
-    .replace("if(!canSell(c,p)||", "if(buy&&!afford(p))return toast('Проверьте лимиты в стратегии');if(!canSell(c,p)||")
+    .replace("if(!canSell(c,p)||", "if(buy&&typeof transferWillingness==='function'){const _tw=transferWillingness(p,s.id);if(!_tw.willing)return toast(_tw.reason);}if(buy&&!afford(p))return toast('Проверьте лимиты в стратегии');if(!canSell(c,p)||")
     .replace('c.players.splice(c.players.indexOf(p),1);', 'if(buy)s.spent+=price(p);s.plan=null;c.players.splice(c.players.indexOf(p),1);')
     .replace('Сила зависит от 11 лучших рейтингов и тренера.', 'Нажмите на любого игрока, чтобы открыть полную карточку статистики или поговорить с ним через ИИ.')
     .replace("if(k===1){s.coach=i;v=1;t='Назначение • '+coaches[i][0]}", "if(k===1){if(s.id===19){toast('Александр Геннадьевич Жданов — незаменимый менеджер ФК «Темза»');return}s.coach=i;v=1;if(s.coachInfo){s.coachInfo.name=coaches[i][0];s.coachInfo.trust=75;s.coachInfo.seasons=1};t='Назначение • '+coaches[i][0]}")
@@ -264,7 +268,7 @@ h=h.replace('''render();if(s.done)modal('Итоги сезона',summary()+'<bu
 h=h.replace('''function modal(t,h){D.innerHTML='<div class="row"><h2>'+t+'</h2><button onclick="D.close()">×</button></div>'+h;D.showModal()}''','''function modal(t,h){if(typeof stopLive==='function')stopLive();D.innerHTML='<div class="row"><h2>'+t+'</h2><button onclick="D.close()">×</button></div>'+h;if(!D.open)D.showModal()}''')
 h=h.replace('function saveCareer(){','function saveCareer(){if(roundFlow)return;').replace('const hub=',read('owners.js')+'\n'+read('tournaments.js')+'\n'+read('roles.js')+'\n'+read('preview.js')+'\nconst hub=')
 h=h.replace('weekDesk()+dashboard()', 'ownerDesk()+weekDesk()+dashboard()').replace('const gateInfo=fixture()', 'const secondMatch=s.second?otherPair():null;prepareSecond();const gateInfo=fixture()').replace('s.week++;progressRound()', 's.week++;settleSecond(secondMatch);progressRound()')
-h=h.replace('if(s.done){s.year++;seasonProgression();season();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();page=0;render();if(session24)openRoom(false);return}')
+h=h.replace('if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();if(session24)openRoom(false);return}')
 h=h.replace('progressRound();runJobs()\ns.plan=null','progressRound();s.plan=null;runJobs()')
 h=h.replace('function saveCareer(){if(roundFlow)return;', 'function saveCareer(){if(roundFlow)return;')
 # Guest mode & mobile drawer hooks (v2.4 full 2nd owner)

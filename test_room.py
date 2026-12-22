@@ -117,3 +117,41 @@ with patch.object(room, 'ThreadingHTTPServer', bind_local):
         print('Multi-owner (up to 10) & universal pause room protocol OK')
     finally:
         room.room({'op': 'close'})
+
+    # Verify guest_html_bytes() has valid <script id="data"> for HTMLParser + MP settings sync/enforcement
+    from html.parser import HTMLParser
+    class DataTagParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.found_data = False
+        def handle_starttag(self, tag, attrs):
+            if tag == 'script' and dict(attrs).get('id') == 'data':
+                self.found_data = True
+    raw_html, _ = room.guest_html_bytes()
+    p = DataTagParser()
+    p.feed(raw_html.decode('utf-8'))
+    assert p.found_data, 'guest_html_bytes() must expose valid <script id="data"> tag to HTMLParser'
+
+    try:
+        cfg_init = {'maxPlayers': 3, 'pausePermission': 'host', 'allowMidSeasonJoin': False, 'autoStopH2H': True}
+        info3 = room.room({'op': 'open', 'board': {'title': 'Cfg', 'facts': '', 'fields': []}, 'meta': {'hostClubId': 19, 'week': 0, 'mpSettings': cfg_init}, 'settings': cfg_init, 'resetSlots': True})
+        c3, t3 = info3['code'], info3['turn']
+        s1, r1, _ = req('/turn', {'code': c3, 'join': {'name': 'G1', 'clubId': 10}, 'pollOnly': True})
+        s2, r2, _ = req('/turn', {'code': c3, 'join': {'name': 'G2', 'clubId': 25}, 'pollOnly': True})
+        s3, r3, _ = req('/turn', {'code': c3, 'join': {'name': 'G3', 'clubId': 30}, 'pollOnly': True})
+        assert s1 == 200 and s2 == 200 and s3 == 409, f'Expected maxPlayers=3 to block 3rd guest, got {(s1, s2, s3)}'
+        assert json.loads(r1)['settings']['maxPlayers'] == 3
+        # Guest pause must be blocked when pausePermission == host
+        sp_blk, _, _ = req('/turn', {'code': c3, 'slotId': 1, 'pollOnly': True, 'pause': {'paused': True, 'by': 'G1'}})
+        assert sp_blk == 403, f'Expected 403 for guest pause under host-only setting, got {sp_blk}'
+        # Host updates settings live via op:'settings'
+        upd = room.room({'op': 'settings', 'settings': {'maxPlayers': 5, 'pausePermission': 'any', 'allowMidSeasonJoin': True}})
+        assert upd['settings']['maxPlayers'] == 5
+        # Host kicks slot 2 & resets ready
+        k_res = room.room({'op': 'kick', 'slotId': 2})
+        assert '2' not in k_res['slots']
+        rr_res = room.room({'op': 'reset_ready'})
+        assert all(not v['ready'] for v in rr_res['slots'].values())
+        print('HTMLParser guest HTML + MP settings sync/enforcement/kick/reset_ready OK')
+    finally:
+        room.room({'op': 'close'})

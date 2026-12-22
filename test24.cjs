@@ -111,8 +111,8 @@ function test(){global.confirm=()=>true;
  const [ha,hb]=fixture(),oppId=ha===19?hb:ha
  addOwner('net',oppId)
  const thirdClub=teams(0).find(c=>c.i!==19&&c.i!==oppId)
- const targetPlayer=thirdClub.players.find(p=>price(p)<10)
- const conflictPlayer=thirdClub.players.find(p=>p.uid!==targetPlayer.uid&&price(p)<10)
+ const targetPlayer=thirdClub.players.find(p=>price(p)<10&&canSell(thirdClub,p))
+ const conflictPlayer=thirdClub.players.find(p=>p.uid!==targetPlayer.uid&&price(p)<10&&canSell(thirdClub,p))
  assert(targetPlayer&&conflictPlayer,'Need two affordable players for transfer & conflict test')
  const hostSaved=JSON.parse(JSON.stringify(s))
  const snap24=buildGuestSnapshot(),meta24=buildGuestMeta()
@@ -120,7 +120,7 @@ function test(){global.confirm=()=>true;
  hydrateGuestState({turn:'turn_1',ready:false,snapshot:snap24,meta:meta24},false)
  assert.equal(s.id,oppId,'Guest should control 2nd owner club')
  assert.equal(s.second,null,'Guest should not see host multiplayer setup')
- s.cash=120
+ s.cash=120;s.cap=20;s.limit=80
  s.ticket=32
  s.load=2
  s.plan={formation:'3-5-2',style:'press',rotation:2,source:'Guest',reason:'Test'}

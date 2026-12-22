@@ -45,7 +45,7 @@ def guest_html_bytes():
     mtime = target.stat().st_mtime
     if _HTML_CACHE['mtime'] != mtime or _HTML_CACHE['raw'] is None:
         raw_text = target.read_text(encoding='utf-8')
-        inject = '<script>window.__TRIBUNA_GUEST__=true;<\/script>'
+        inject = '<script>window.__TRIBUNA_GUEST__=true;</script>'
         marker = '<script id="data"'
         if marker in raw_text:
             raw_text = raw_text.replace(marker, inject + marker, 1)
@@ -128,8 +128,11 @@ class Guest(BaseHTTPRequestHandler):
                     meta = {}
                     STATE['meta'] = meta
 
-                # Universal pause toggle from any guest
+                # Universal pause toggle from any guest (respects pausePermission setting)
+                mp_cfg = STATE.get('settings') or meta.get('mpSettings') or {}
                 if 'pause' in data and isinstance(data['pause'], dict):
+                    if mp_cfg.get('pausePermission') == 'host':
+                        return self.send({'error': 'Пауза доступна только ведущему'}, 403)
                     meta['simPaused'] = bool(data['pause'].get('paused'))
                     meta['pausedBy'] = str(data['pause'].get('by') or 'Гость') if meta['simPaused'] else ''
 
@@ -150,12 +153,18 @@ class Guest(BaseHTTPRequestHandler):
                             else:
                                 return self.send({'error': 'Клуб уже занят другим игроком'}, 409)
                     if existing_slot is None:
-                        if isinstance(slot_id, int) and 1 <= slot_id <= MAX_GUEST_SLOTS:
+                        if mp_cfg.get('allowMidSeasonJoin') is False and int(meta.get('week') or 0) > 0:
+                            return self.send({'error': 'Подключение в середине сезона запрещено настройками'}, 403)
+                        max_pl = max(2, min(10, int(mp_cfg.get('maxPlayers') or 10)))
+                        max_guests = min(MAX_GUEST_SLOTS, max_pl - 1)
+                        if len(slots) >= max_guests:
+                            return self.send({'error': f'Комната заполнена (лимит {max_pl} игроков)'}, 409)
+                        if isinstance(slot_id, int) and 1 <= slot_id <= max_guests and slot_id not in slots:
                             chosen = slot_id
                         else:
-                            chosen = next((i for i in range(1, MAX_GUEST_SLOTS + 1) if i not in slots), None)
+                            chosen = next((i for i in range(1, max_guests + 1) if i not in slots), None)
                         if chosen is None:
-                            return self.send({'error': 'Комната заполнена (максимум 10 владельцев)'}, 409)
+                            return self.send({'error': f'Комната заполнена (лимит {max_pl} игроков)'}, 409)
                         slot_id = chosen
                         slots[slot_id] = {
                             'slotId': slot_id,
@@ -211,6 +220,7 @@ class Guest(BaseHTTPRequestHandler):
                     'slotId': slot_id,
                     'slots': _slots_summary(),
                     'meta': STATE.get('meta'),
+                    'settings': STATE.get('settings') or (STATE.get('meta') or {}).get('mpSettings') or {},
                 }
                 if not data.get('pollOnly') and 'commit' not in data and 'choice' not in data:
                     if STATE.get('snapshot') is not None:
@@ -242,6 +252,7 @@ def room(command):
                 'choices': choices,
                 'slots': _slots_summary(),
                 'meta': STATE.get('meta'),
+                'settings': STATE.get('settings') or (STATE.get('meta') or {}).get('mpSettings') or {},
                 'turn': STATE.get('turn'),
             }
         if op == 'pause':
@@ -253,6 +264,31 @@ def room(command):
                 meta['simPaused'] = bool(command.get('paused'))
                 meta['pausedBy'] = str(command.get('by') or 'Ведущий') if meta['simPaused'] else ''
             return {'turn': STATE.get('turn'), 'meta': STATE.get('meta')}
+        if op == 'settings':
+            if STATE.get('code') and isinstance(command.get('settings'), dict):
+                STATE['settings'] = dict(command['settings'])
+                meta_obj = STATE.setdefault('meta', {})
+                if isinstance(meta_obj, dict):
+                    meta_obj['mpSettings'] = dict(command['settings'])
+            return {'settings': STATE.get('settings') or {}, 'meta': STATE.get('meta')}
+        if op == 'kick':
+            sid = command.get('slotId')
+            slots = STATE.get('slots') or {}
+            if isinstance(sid, int) and sid in slots:
+                slots.pop(sid, None)
+                if sid == 1:
+                    STATE.pop('commit', None)
+                    STATE.pop('choice', None)
+            return {'slots': _slots_summary()}
+        if op == 'reset_ready':
+            slots = STATE.get('slots') or {}
+            for v in slots.values():
+                v['commit'] = None
+                v['choice'] = None
+                v['h2hReady'] = False
+            STATE.pop('commit', None)
+            STATE.pop('choice', None)
+            return {'slots': _slots_summary()}
         if op == 'meta':
             if STATE.get('code') and isinstance(command.get('meta'), dict):
                 prev_paused = STATE.get('meta', {}).get('simPaused') if isinstance(STATE.get('meta'), dict) else False
@@ -286,6 +322,7 @@ def room(command):
             board=command['board'],
             snapshot=command.get('snapshot'),
             meta=command.get('meta') if isinstance(command.get('meta'), dict) else {},
+            settings=(command.get('settings') if isinstance(command.get('settings'), dict) else ((command.get('meta') or {}).get('mpSettings') if isinstance(command.get('meta'), dict) else {})),
             slots=kept_slots,
             turn=secrets.token_hex(8),
             expires=time.time() + 14400,

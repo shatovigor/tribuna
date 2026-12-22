@@ -298,7 +298,7 @@ function match(a,b,cup=false,meta=null){
     }
     if(m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m))
     let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
-    let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12)
+    let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0);let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
     let i=Math.random()<possProb?0:1
     let side=sides[i],opp=sides[1-i],style=side.plan.style,against=opp.plan.style
@@ -446,9 +446,9 @@ function match(a,b,cup=false,meta=null){
       recordPlayerMatch(t.p,mins,t,r,lg,cup)
     }
     if(!cup){
-      let recBonus=(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1):0)
+      let medFac=(c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('med')-1):0);let recBonus=(c===mine()?effUser.fatigue*0.18+(s.staff.find(x=>x.id==='doc')?.lvl||1)+medFac*1.4:0)
       for(let p of c.players){
-        if(p.inj>0&&!(o.played.get(p)>0))p.inj=Math.max(0,p.inj-1)
+        if(p.inj>0&&!(o.played.get(p)>0))p.inj=Math.max(0,p.inj-(medFac>=3&&Math.random()<0.4?2:1))
         let mins=o.played.get(p)||0
         p.fit=clip(fresh(p)+16+recBonus-mins*(p.p==='в'?.085:o.plan.style==='press'?.28:.195),46,100)
       }

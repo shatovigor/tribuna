@@ -2,7 +2,7 @@ const ownerModes={local:'Два клуба на одном ПК',coop:'Вмес�
 let IS_GUEST=!!(typeof window!=='undefined'&&(window.__TRIBUNA_GUEST__||(typeof location!=='undefined'&&(location.port==='18747'||(location.search&&location.search.includes('guest=1'))))))
 const SECOND_PROFILE_KEYS=['cash','wallet','fan','seat','ticket','academy','coach','load','sponsor','strategy','goal','limit','cap','spent','bonus','delegation','phil','district','youth','staff','coachInfo','plan','jobs','shortlist','trials','inbox','unreadEvents','npcChat','ledger','log','meetings','past','gradApps']
 let session24=null,poll24=null
-let guestState={code:'',turn:'',ready:false,meta:null,pollTimer:null,lastMatchKey:'',baseOwners:new Map(),baseSquad:new Set(),leagueLast:null,cupLast:null}
+let guestState={code:'',slotId:1,turn:'',ready:false,meta:null,settings:null,slots:{},pollTimer:null,lastMatchKey:'',baseOwners:new Map(),baseSquad:new Set(),leagueLast:null,cupLast:null}
 
 function cloneData(x){return x===undefined?undefined:JSON.parse(JSON.stringify(x))}
 
@@ -219,7 +219,8 @@ function buildGuestMeta(){
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  return {
    week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
-   hostClubId:s.id,hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
+   hostClubId:s.id,
+  mpSettings:typeof ensureMpSettings==='function'?ensureMpSettings():{},hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
    simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
    hostReady:!!(s.simControl?.hostReady),readyCount:rs.ready,totalOwners:rs.total,
    h2hLock:h2h&&!isH2HConfirmed(h2h)?h2h:null
@@ -324,11 +325,12 @@ function acceptCommit(commit){
  render();toast('Второй владелец подтвердил ход')
 }
 
-async function roomRequest(op,board,snapshot,meta){
+async function roomRequest(op,board,snapshot,meta,extra){
  const body={op}
  if(board!==undefined)body.board=board
  if(snapshot!==undefined)body.snapshot=snapshot
  if(meta!==undefined)body.meta=meta
+ if(extra&&typeof extra==='object')Object.assign(body,extra)
  const res=await fetch('/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!res.ok)throw Error('Сетевая комната недоступна. Проверьте порт 18747 и запуск через EXE.')
  return res.json()
@@ -352,13 +354,43 @@ async function openRoom(show=true){
      if(s!==current||owner!==s.second)return
      session24=r
      poll24=setInterval(async()=>{
-       if(r!==session24||s!==current||owner!==s.second||owner.ready||roundFlow||s.done)return
+       if(r!==session24||s!==current||roundFlow||s.done)return
+       const allGuests=getAllHumanOwners()
+       if(allGuests.length&&allGuests.every(g=>g.ready))return
        try{
          const data=await roomRequest('poll')
-         if(data.turn===r.turn&&(data.commit||data.choice)&&s===current&&session24===r&&!owner.ready&&owner===s.second){
-           clearInterval(poll24);poll24=null
+         if(!data||data.turn!==r.turn||s!==current||session24!==r)return
+         if(data.meta&&typeof data.meta.simPaused==='boolean'&&s.simControl){
+           s.simControl.paused=data.meta.simPaused
+           s.simControl.pausedBy=data.meta.pausedBy||''
+         }
+         let applied=0
+         if(data.commits&&typeof data.commits==='object'){
+           for(const [sidStr,cm] of Object.entries(data.commits)){
+             const sid=Number(sidStr)
+             if(cm&&acceptCommitForSlot(sid,cm))applied++
+           }
+         }
+         if(data.choices&&typeof data.choices==='object'){
+           for(const [sidStr,ch] of Object.entries(data.choices)){
+             const sid=Number(sidStr)
+             const target=getAllHumanOwners().find(g=>g.slotId===sid)
+             if(ch&&target&&!target.ready){
+               if(target===s.second)acceptMove(ch)
+               else{target.move=ch;target.ready=true;saveCareer()}
+               applied++
+             }
+           }
+         }
+         if(!applied&&s.second&&!s.second.ready&&(data.commit||data.choice)){
            if(data.commit)acceptCommit(data.commit)
            else acceptMove(data.choice)
+           applied++
+         }
+         if(applied>0){
+           const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():{}
+           if(cfg.notifyTurnReady)toast('Получен ход гостя ('+getReadinessSummary().readyCount+'/'+getReadinessSummary().total+')')
+           if(!hub.hidden)render()
          }
        }catch{toast('Нет связи с локальным сервером')}
      },1500)
@@ -533,6 +565,9 @@ async function guestConnect(codeArg){
    if(res.status===403)return showGuestLogin('Неверный код комнаты или сессия истекла.')
    if(!res.ok)return showGuestLogin('Сервер комнаты недоступен (код '+res.status+').')
    const data=await res.json()
+   if(data.slotId)guestState.slotId=Number(data.slotId)||1
+   if(data.settings)guestState.settings=data.settings
+   if(data.slots)guestState.slots=data.slots
    if(!data.snapshot)return showGuestLogin('Ведущий использует старую версию комнаты без полного снимка.')
    guestState.code=code
    try{sessionStorage.setItem('tribuna_guest_code',code)}catch{}
@@ -627,7 +662,7 @@ async function guestSubmitTurn(){
  if(!IS_GUEST||guestState.ready||s.done)return
  const commit=buildGuestCommit()
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,turn:guestState.turn,commit})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,turn:guestState.turn,commit})})
    if(res.status===409){toast('Тур обновился — загружаем свежее состояние');return guestRefresh()}
    if(res.status===403){return showGuestLogin('Сессия закрыта. Введите код снова.')}
    if(!res.ok)return toast('Ошибка отправки хода ('+res.status+')')
@@ -644,7 +679,7 @@ async function guestSubmitTurn(){
 async function guestRefresh(){
  if(!IS_GUEST||!guestState.code)return
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1})})
    if(res.status===403){stopGuestPoll();return showGuestLogin('Сессия закрыта ведущим.')}
    if(!res.ok)return
    const data=await res.json()
@@ -662,7 +697,7 @@ function startGuestPoll(){
  guestState.pollTimer=setInterval(async()=>{
    if(!guestState.code)return stopGuestPoll()
    try{
-     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,pollOnly:true})})
+     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true})})
      if(!res.ok)return
      const data=await res.json()
      if(data.meta)guestState.meta=data.meta
@@ -686,11 +721,21 @@ function guestLogout(){
 function getAllHumanOwners(){
   if(!s)return []
   if(!Array.isArray(s.owners))s.owners=[]
-  if(s.second&&!s.owners.includes(s.second)){
-    s.second.slotId=s.second.slotId||1
-    s.owners.unshift(s.second)
+  const bySlot=new Map()
+  for(const o of s.owners){
+    if(!o||typeof o!=='object')continue
+    const sid=Number(o.slotId)||1
+    o.slotId=sid
+    if(!bySlot.has(sid))bySlot.set(sid,o)
   }
-  return s.owners.filter(Boolean).slice(0,9)
+  if(s.second&&typeof s.second==='object'){
+    const sid=Number(s.second.slotId)||1
+    s.second.slotId=sid
+    bySlot.set(sid,s.second)
+  }
+  s.owners=[...bySlot.values()].sort((a,b)=>a.slotId-b.slotId).slice(0,9)
+  if(!s.second&&s.owners.length)s.second=s.owners[0]
+  return s.owners
 }
 
 function addExtraOwner(name,clubId,mode='net'){
@@ -774,6 +819,7 @@ async function guestTogglePause(){
 }
 
 function detectHeadToHeadMatch(){
+  if(typeof ensureMpSettings==='function'&&ensureMpSettings().autoStopH2H===false)return null
   if(!s||s.done)return null
   const humanClubs=[{clubId:s.id,owner:'Ведущий',slotId:0}]
   for(const o of getAllHumanOwners()){
@@ -858,4 +904,139 @@ function fillNewOwnerClubs(lgIdx){
   const el=$('#newOwnerClub');if(!el)return
   const taken=new Set([s.id,...getAllHumanOwners().map(o=>o.id)])
   el.innerHTML=teams(Number(lgIdx)).filter(c=>!taken.has(c.i)).map(c=>'<option value="'+c.i+'">'+escapeText(c.name)+'</option>').join('')
+}
+
+
+// === DEDICATED MULTIPLAYER MENU & SETTINGS («Сетевая игра») ===
+function updateMpSetting(key,val){
+  if(IS_GUEST)return toast('Настройки комнаты может менять только ведущий')
+  const cfg=typeof ensureMpSettings==='function'?ensureMpSettings():(s.mpSettings={})
+  cfg[key]=val
+  if(key==='maxPlayers')cfg.maxPlayers=clip(Number(val)||10,2,10)
+  if(key==='turnTimer'||key==='holdingLimit')cfg[key]=Number(val)||0
+  saveCareer()
+  if(session24){
+    roomRequest('settings',undefined,undefined,undefined,{settings:cfg}).catch(()=>{})
+  }
+  render()
+  toast('Настройки сетевой игры сохранены')
+}
+
+async function hostKickOwner(slotId){
+  if(IS_GUEST)return
+  removeExtraOwner(slotId)
+  if(session24){
+    try{await roomRequest('kick',undefined,undefined,undefined,{slotId})}catch{}
+  }
+  toast('Владелец (слот #'+slotId+') удалён из комнаты')
+  render()
+}
+
+async function hostResetReady(){
+  if(IS_GUEST)return
+  for(const o of getAllHumanOwners())o.ready=false
+  if(s.simControl)s.simControl.hostReady=false
+  saveCareer()
+  if(session24){
+    try{await roomRequest('reset_ready')}catch{}
+  }
+  toast('Готовность всех игроков сброшена')
+  render()
+}
+
+function copyMpText(txt,label='Скопировано'){
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt)
+      return toast(label)
+    }
+  }catch{}
+  toast(txt)
+}
+
+function multiplayerPage(){
+  const cfg=IS_GUEST?(guestState.settings||guestState.meta?.mpSettings||DEFAULT_MP_SETTINGS):(typeof ensureMpSettings==='function'?ensureMpSettings():DEFAULT_MP_SETTINGS)
+  const guests=getAllHumanOwners()
+  const totalOwners=1+guests.length
+  const maxP=cfg.maxPlayers||10
+  const paused=isSimPaused()
+  const inviteUrl=session24&&session24.ips&&session24.ips.length?('http://'+session24.ips[0]+':18747/'):'http://127.0.0.1:18747/'
+
+  let connHtml=''
+  if(IS_GUEST){
+    connHtml=box('Подключение гостя (Слот #'+(guestState.slotId||1)+')',
+      row('Статус','<b class="green">Подключён к ведущему</b>')+
+      row('Код комнаты','<code>'+escapeText(guestState.code||'—')+'</code>')+
+      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза','guestTogglePause()',cfg.pausePermission==='host')+
+        btn('Обновить состояние','guestRefresh()')+
+        btn('Отключиться','guestLogout()')+
+      '</div>'
+    )
+  }else if(!hosted){
+    connHtml=box('Комната и подключение (веб-режим GitHub Pages)',
+      '<p class="mini">Вы открыли автономную веб-версию без локального сервера <code>room.py</code>. Для онлайн-комнаты по сети/туннелю запустите <b>Tribuna.exe</b> на ПК ведущего — все настройки ниже сохраняются в вашем сейве и автоматически применятся при запуске комнаты. Локальный режим на одном ПК и ИИ-соперники доступны прямо здесь.</p>'+
+      row('Игроков в партии','<b>'+totalOwners+' / '+maxP+'</b>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn('+ Добавить владельца (локально / ИИ)','openMultiOwnersModal()')+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза симуляции',"toggleSimPause('Ведущий')")+
+      '</div>'
+    )
+  }else{
+    connHtml=box('Комната и подключение (Порт 18747)',
+      row('Статус комнаты',session24?'<b class="green">Онлайн • активна</b>':'<span class="muted">Не открыта</span>')+
+      row('Игроков в комнате','<b>'+totalOwners+' / '+maxP+'</b>')+
+      (session24?(
+        row('Адрес приглашения','<code>'+escapeText(inviteUrl)+'</code> '+btn('Копировать ссылку',"copyMpText('"+inviteUrl+"','Ссылка скопирована')"))+
+        row('Код комнаты','<code>'+escapeText(session24.code)+'</code> '+btn('Копировать код',"copyMpText('"+session24.code+"','Код скопирован')"))
+      ):'<p class="mini">Добавьте хотя бы одного владельца (или нажмите «Открыть комнату») для подключения друзей по локальной сети или туннелю.</p>')+
+      '<div class="row wrap" style="margin-top:10px">'+
+        btn(session24?'Окно комнаты / код':'Открыть онлайн-комнату','if(!s.second)openMultiOwnersModal();else openRoom(true)')+
+        (session24?btn('Закрыть комнату','closeRoom()'):'')+
+        btn('+ Добавить владельца (до '+maxP+')','openMultiOwnersModal()',totalOwners>=maxP)+
+        btn('Сбросить готовность всех','hostResetReady()')+
+        btn(paused?'▶ Снять паузу':'⏸ Пауза симуляции',"toggleSimPause('Ведущий')")+
+      '</div>'
+    )
+  }
+
+  const hostHolding=(s.holding?.ownedClubs||[s.id]).filter(id=>id!==s.id).map(id=>team(id)?.name).filter(Boolean)
+  const ownerRows=[
+    '<div class="brow"><div><b>👑 Ведущий (Вы)</b> · '+escapeText(mine().name)+(hostHolding.length?' <small>(холдинг: '+escapeText(hostHolding.join(', '))+')</small>':'')+
+      '<small>Слот #0 · Режим: Хост</small></div><span class="badge-acad" style="color:#4ade80">Готов</span></div>',
+    ...guests.map(o=>{
+      const cName=team(o.id)?.name||('Клуб #'+o.id)
+      const badge=o.ready?'<span class="badge-acad" style="color:#4ade80">✓ Ход готов</span>':'<span class="badge-acad" style="color:#facc15">Ждёт ход</span>'
+      return '<div class="brow"><div><b>'+escapeText(o.name||('Владелец #'+(o.slotId+1)))+'</b> · '+escapeText(cName)+
+        '<small>Слот #'+o.slotId+' · '+(ownerModes[o.mode]||o.mode)+'</small></div><div class="row" style="gap:6px">'+badge+
+        (!IS_GUEST?btn('Кикнуть','hostKickOwner('+o.slotId+')'):'')+'</div></div>'
+    })
+  ].join('')
+  const rosterBox=box('Участники сетевой игры ('+totalOwners+' / '+maxP+')','<div class="build-list">'+ownerRows+'</div>')
+
+  const dis=IS_GUEST?'disabled':''
+  const sel=(k,opts)=>'<select '+dis+' onchange="updateMpSetting(\''+k+'\',this.value)">'+opts.map(([v,lbl])=>'<option value="'+v+'" '+(String(cfg[k])===String(v)?'selected':'')+'>'+lbl+'</option>').join('')+'</select>'
+  const chk=(k,lbl)=>'<label style="display:flex;align-items:center;gap:8px;margin:4px 0;text-transform:none;letter-spacing:0;font:500 14px Segoe UI,Arial;cursor:pointer"><input type="checkbox" '+dis+' '+(cfg[k]?'checked':'')+' onchange="updateMpSetting(\''+k+'\',this.checked)"><span>'+lbl+'</span></label>'
+
+  const settingsBox=box('Настройки сетевой игры'+(IS_GUEST?' (только чтение — задаёт ведущий)':''),
+    row('Максимум игроков (2–10)',sel('maxPlayers',[2,3,4,5,6,7,8,9,10].map(n=>[n,n+' игроков'])))+
+    row('Режим подтверждения тура',sel('turnConfirmMode',[['all','Все игроки подтверждают'],['timer','По таймеру'],['auto_guest','Автоход гостя']]))+
+    row('Таймер хода',sel('turnTimer',[[0,'Выкл'],[30,'30 сек'],[60,'60 сек'],[120,'120 сек'],[300,'300 сек']]))+
+    row('Кто может ставить паузу',sel('pausePermission',[['any','Любой игрок'],['host','Только ведущий']]))+
+    row('Трансферы между игроками',sel('humanTransfers',[['allow','Разрешены'],['host_approve','Только с одобрения ведущего'],['forbid','Запрещены']]))+
+    row('Лимит клубов в холдинге',sel('holdingLimit',[[0,'Без лимита'],[1,'1 клуб'],[2,'2 клуба'],[3,'3 клуба']]))+
+    '<div class="line"><label>Доступ и очные матчи</label>'+
+      chk('autoStopH2H','Автопауза и экран превью перед очным матчем (H2H)')+
+      chk('allowMidSeasonJoin','Разрешить подключение новых игроков в середине сезона')+
+      chk('requireCode','Требовать код комнаты для входа')+
+    '</div>'+
+    '<div class="line"><label>Уведомления</label>'+
+      chk('notifyTurnReady','Уведомлять о готовности хода игрока')+
+      chk('notifyTransfer','Уведомлять о трансферных предложениях от игроков')+
+      chk('notifyH2H','Уведомлять перед очным матчем (H2H)')+
+    '</div>'
+  )
+
+  return grid(connHtml+rosterBox, settingsBox)
 }
