@@ -170,7 +170,7 @@ h = (h
 between(
     'function standings(){',
     'try{s=JSON.parse(localStorage',
-    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
+    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('v30_tournaments.js') + '\n' + read('v30_personas.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
 )
 
 v2_css = """

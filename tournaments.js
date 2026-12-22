@@ -285,14 +285,15 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   }
   secondCupResult(a,b,x,y,stage)
   c.stats.matches++;c.stats.goals+=x+y
-  const scorers=[]
-  for(const [side,total] of [[a,x],[b,y]]){
+  const scorers=[],scA=[],scB=[],asA=[],asB=[]
+  for(const [si,side,total] of [[0,a,x],[1,b,y]]){
     for(let i=0;i<total;i++){
       const sc=pickCupScorer(side)
-      recordCupStat(c,sc);scorers.push(sc.name)
-      if(Math.random()<0.75)recordCupStat(c,pickCupScorer(side),true)
+      recordCupStat(c,sc);scorers.push(sc.name);(si?scB:scA).push(sc.name)
+      if(Math.random()<0.75){const as=pickCupScorer(side);recordCupStat(c,as,true);(si?asB:asA).push(as.name)}else (si?asB:asA).push('')
     }
   }
+  if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(c,{stage:label||stage,a,b,x,y,pen:'',scA,scB,asA,asB,crowd:crowd?.crowd||secAtt?.crowd||0})
   return {a,b,x,y,own,crowd,scorers}
 }
 

@@ -101,8 +101,9 @@ function jobMarket(filter='manager'){
  modal('Рынок труда • '+s.year,'<select aria-label="Должность" onchange="jobMarket(this.value)">'+choices.map(id=>'<option value="'+id+'" '+(filter===id?'selected':'')+'>'+role(id)+'</option>').join('')+'</select>'+
    '<p>В штате • '+escapeText(current.name)+'<br>'+staffLine(filter)+' · '+fmt(filter==='coach'?coaches[s.coach][2]:current.wage)+'/тур</p>'+
    (typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(current,filter):'')+
+   (typeof v30CompactPersonaBadge==='function'?v30CompactPersonaBadge(filter==='coach'?'coach':'staff:'+filter):'')+
    (vacancyLocked(filter)?'<p>Жданов совмещает обе должности в «Темзе». Замена недоступна.</p>':'')+
-   (list.map(p=>box(escapeText(p.name),(typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(p,p.id):'')+jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
+   (list.map(p=>box(escapeText(p.name),(typeof v30StaffSummaryHtml==='function'?v30StaffSummaryHtml(p,p.id):'')+(typeof v30CompactPersonaBadge==='function'?v30CompactPersonaBadge('staffm:'+p.n):'')+jobSkills[p.id].map((n,k)=>row(n,p.skills[k]+' / 99')).join('')+row('Зарплата за тур',fmt(p.wage))+row('При подписании',fmt(p.fee))+btn('Нанять вместо текущего сотрудника','hireCandidate('+p.n+','+s.year+')',vacancyLocked(filter)||s.cash<p.fee))).join('')||'Новые кандидаты появятся в следующем сезоне.'))
 }
 function hireCandidate(n,year){
  const p=staffCandidates()[n]

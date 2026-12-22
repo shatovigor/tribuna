@@ -99,9 +99,10 @@ function* stepCupRound(cup,weekLabel){
     next.push(win)
     cup.stats.matches++
     cup.stats.goals+=(x+y)
-    let scA=[],scB=[]
-    for(let g=0;g<x;g++){let sc=pickCupScorer(a);recordCupStat(cup,sc,false);if(Math.random()<0.75)recordCupStat(cup,pickCupScorer(a),true);scA.push(sc.name)}
-    for(let g=0;g<y;g++){let sc=pickCupScorer(b);recordCupStat(cup,sc,false);if(Math.random()<0.75)recordCupStat(cup,pickCupScorer(b),true);scB.push(sc.name)}
+    let scA=[],scB=[],asA=[],asB=[]
+    for(let g=0;g<x;g++){let sc=pickCupScorer(a);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(a);recordCupStat(cup,as,true);asA.push(as.name)}else asA.push('');scA.push(sc.name)}
+    for(let g=0;g<y;g++){let sc=pickCupScorer(b);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(b);recordCupStat(cup,as,true);asB.push(as.name)}else asB.push('');scB.push(sc.name)}
+    if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(cup,{stage:stName,a,b,x,y,pen,scA,scB,asA,asB,crowd:attendance?.crowd||secAtt?.crowd||0})
     let scoreStr=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+(pen?' • пен. '+pen:'')
     let scNote=(scA.length||scB.length)?' ['+[...scA.slice(0,2),...scB.slice(0,2)].join(', ')+']':''
     lines.push(scoreStr+scNote)
@@ -330,6 +331,7 @@ function* finishSeason(){
   s.done=true;s.fan=clip(s.fan+(r<=s.goal?8:-8),10,100)
   let uclW=s.cups.find(x=>x.id==='ucl')?.win||'—'
   if(typeof updateStaffAttributes==='function')updateStaffAttributes(s,mine(),{seasonEnd:true,trophy:r===1,promoted:false,relegated:false})
+  if(typeof archiveSeasonTournaments==='function')archiveSeasonTournaments()
   s.past.unshift({awards:seasonAwards(l),year:s.year,r,league:tables[l][0].name,world:uclW,value:valuation(),winners:s.cups.map(x=>[x.title,x.win||'—'])})
   note('Финиш • '+r+' место. Чемпион — '+tables[l][0].name)
 }
@@ -382,8 +384,8 @@ function cups(){
         '<div class="card"><small>Матчей / Голов</small><strong>'+sel.stats.matches+' / '+sel.stats.goals+'</strong></div>'+
         '<div class="card"><small>Голов за матч</small><strong>'+avgG+'</strong></div>'+
       '</div>'+
-      regulations(sel)+stagesHtml+
-      (topSc.length?'<div class="line"><label>Топ-бомбардиры турнира</label>'+topSc.map(([nm,g],i)=>row((i+1)+'. '+nm,'<b>'+g+'</b> гол.')).join('')+'</div>':'')+
+      (typeof v30RenderTournamentExplorer==='function'?v30RenderTournamentExplorer('cup',sel.id,{subVar:'cup'}):(regulations(sel)+stagesHtml))+
+      (topSc.length&&v30CupDetailTab==='table'?'<div class="line"><label>Топ-бомбардиры турнира</label>'+topSc.map(([nm,g],i)=>row((i+1)+'. '+nm,'<b>'+g+'</b> гол.')).join('')+'</div>':'')+
       (topAs.length?'<div class="line"><label>Лучшие ассистенты турнира</label>'+topAs.map(([nm,a],i)=>row((i+1)+'. '+nm,'<b>'+a+'</b> пер.')).join('')+'</div>':'')+
       (hof.length?'<div class="line"><label>Зал славы (прошлые сезоны)</label>'+hof.map(h=>row(h.year+'/'+(h.year+1),'🏆 '+h.win)).join('')+'</div>':'')
     )

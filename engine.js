@@ -588,6 +588,7 @@ function* simulateGame(a,b,cup,meta,interactive){
       }
     }
   }
+  if(!cup&&typeof v30RecordLeagueMatch==='function')v30RecordLeagueMatch(a,b,sides,events,meta)
   return [sides[0].score,sides[1].score,names]
 }
 

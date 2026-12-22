@@ -133,6 +133,8 @@ function seasonProgression(){
   for(let k=0;k<intakeCount;k++)s.youth.unshift(makeYouth(60+Math.floor(eff.acad/3),79+Math.floor(eff.acad/2)))
   if(s.youth.length>12)s.youth.length=12
   if(s.coachInfo)s.coachInfo.seasons=(s.coachInfo.seasons||1)+1
+  if(typeof resetTournLogForNewSeason==='function')resetTournLogForNewSeason()
+  if(typeof evaluateCharacterPromises==='function')evaluateCharacterPromises()
   if(typeof initCups==='function')initCups()
   note('Межсезонье • Выросло молодых: '+grown+'. Новый набор академии: '+intakeCount+(expiring?'. Истекающих контрактов: '+expiring:'')+'.')
 }
@@ -234,7 +236,7 @@ function playerModal(clubIdx,uid){
         row('Сейвы / Карточки',st.sv+' / '+st.yc+'ж '+st.rc+'к')+
         row('Средняя оценка',st.avg?st.avg.toFixed(2):'—')+
       '</div>'
-    )+actionsHtml
+    )+(typeof v30PersonaPanelHtml==='function'?v30PersonaPanelHtml('p:'+clubIdx+':'+p.uid,{reopen:'player',player:p,club:c}):'')+actionsHtml
   modal('Профиль и биография • '+p.n,html)
 }
 
@@ -333,6 +335,7 @@ function statsPage(){
   let rusLines=rusCups.flatMap(c=>c.stages.flat().filter(l=>l.includes('Россия')).map(l=>c.title+': '+l)).slice(0,10)
 
   return nav+
+    (typeof v30StatsExplorerBox==='function'?v30StatsExplorerBox():'')+
     '<div class="cards" style="margin-bottom:12px">'+
       '<div class="card"><small>Активных турниров</small><strong>'+allCups.length+'</strong></div>'+
       '<div class="card"><small>Сыграно матчей</small><strong>'+totalM+'</strong></div>'+
@@ -502,7 +505,7 @@ async function sendNpcMessage(presetText){
   if(hosted&&aiCfg&&aiCfg.ready){
     try{
       let payload={
-        npc:{duty:duty(prof)[0],voice:duty(prof)[1],allowed:roleActions(prof),name:prof.name,role:prof.role,personality:prof.personality,mood:prof.mood,relation:prof.rel},
+        npc:{duty:duty(prof)[0],voice:duty(prof)[1],allowed:roleActions(prof),name:prof.name,role:prof.role,personality:prof.personality,mood:prof.mood,relation:prof.rel,...(typeof buildPersonaLlmContext==='function'?buildPersonaLlmContext(prof.id):{})},
         club_context:specialistFacts(prof,clubCtx),
         history:s.npcChat[prof.id].slice(-9,-1),
         user_message:text
@@ -515,7 +518,19 @@ async function sendNpcMessage(presetText){
   if(career!==s){npcBusy=false;return}
   if(turnAtSend!==s.week||yearAtSend!==s.year){npcBusy=false;npcStatus='Тур сменился. Запросите свежий отчёт.';render();return}
   if(res&&prof.type==='player'&&!prof.ref.studied&&/потенциал|потолок|предел.*рост/i.test(text+' '+res.reply))res={reply:'Мой потенциал пока не изучен. Попросите скаута составить отчёт в карточке игрока.',source:'Скаутская служба',action:'none'}
-  if(!res){res=localNpcReply(prof,text);res.source='Автономный ответ • без нейросети'}
+  let usedPersonaOffline=false
+  if(!res){
+    const spec=typeof offlineRole==='function'?offlineRole(prof,text.toLowerCase()):null
+    if(spec&&spec.action&&spec.action!=='none'){res=spec}
+    else if(typeof replyAsCharacter==='function'){res=replyAsCharacter(prof.id,text);usedPersonaOffline=true}
+    else{res=localNpcReply(prof,text)}
+    res.source='Автономный ответ • без нейросети'
+  }
+  if(!usedPersonaOffline&&typeof getDialogueMem==='function'&&typeof _v30PushMemoryTurn==='function'){
+    const _m=getDialogueMem(prof.id,true)
+    _v30PushMemoryTurn(_m,'owner',text,typeof _v30DetectIntent==='function'?_v30DetectIntent(text):'chat',0)
+    _v30PushMemoryTurn(_m,'char',res.reply,'llm',res.mood_delta||0)
+  }
   if(!s.npcChat[prof.id])s.npcChat[prof.id]=[]
   if(res.action&&res.action!=='none'&&(!roleActions(prof).includes(res.action)||!/делегир|переда|выстав|пометь|верни|отмен|подними|мотивиру/i.test(text)))res.action='none'
   let actNote=applyNpcEffect(prof,res)
@@ -548,10 +563,11 @@ function npcPage(){
   }
 
   let prof=getNpcProfile(npcSel)
+  let personaCardHtml=typeof v30PersonaPanelHtml==='function'?v30PersonaPanelHtml(prof.id,{hideDialog:true}):''
   let hist=s.npcChat[prof.id]||[]
   let chips=[duty(prof)[2],'Дай отчёт по своему направлению']
   if(prof.id==='staff:sd')chips.push('Делегирую вам аренды и разгрузку состава')
-  let chatHtml='<div class="chatlog">'+(hist.length?hist.map(m=>{
+  let chatHtml=personaCardHtml+'<div class="chatlog">'+(hist.length?hist.map(m=>{
     let cls=m.role==='user'?'msg user':'msg npc'
     let meta=m.role==='npc'?'<div class="mini" style="opacity:.75;margin-top:4px">'+(m.source||'ИИ')+(m.tag?' • '+m.tag:'')+'</div>':''
     let act=m.actionNote?'<div class="mini green" style="margin-top:4px">'+escapeText(m.actionNote)+'</div>':''
