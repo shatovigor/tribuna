@@ -269,6 +269,7 @@ function manager(){
     '</div>'+
     (aiTestMsg?'<p class="mini green">'+escapeText(aiTestMsg)+'</p>':'')+
     row('Автоматически открывать лайв-трансляцию','<input type="checkbox" onchange="s.autoLive=this.checked;render()" '+(s.autoLive!==false?'checked':'')+'>')+
+    row('Пропускать превью автоматически','<input type="checkbox" onchange="setSkipPreview(this.checked);render()" '+(typeof wantSkipPreview==='function'&&wantSkipPreview()?'checked':'')+'>')+
     row('Запрашивать ИИ-план перед туром','<input type="checkbox" onchange="s.auto=this.checked;render()" '+(s.auto?'checked':'')+'>')+
     '<small>Ключи хранятся локально в %LocalAppData%\\Tribuna\\ai_config.json и никогда не передаются обратно в интерфейс. Один выбранный ИИ управляет и Менеджером, и всеми NPC.</small>'
   )

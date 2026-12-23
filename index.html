@@ -709,7 +709,7 @@ function keyboard35(e){
  if(e.code!=='Space'||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||!hasCareer||!hub.hidden||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[contenteditable=true],button:focus-visible,a:focus-visible'))return
  if(e.repeat){e.preventDefault();return}
  if(D.open){
-  const b=D.querySelector('[data-cup-start],button[onclick^="startFixture"]')
+  const b=D.querySelector('[data-skip-preview],[data-cup-start],button[onclick*="skipMatchPreview"],button[onclick^="startFixture"]')
   if(b&&!b.disabled){e.preventDefault();b.click()}
   return
  }
@@ -9438,6 +9438,7 @@ function manager(){
     '</div>'+
     (aiTestMsg?'<p class="mini green">'+escapeText(aiTestMsg)+'</p>':'')+
     row('Автоматически открывать лайв-трансляцию','<input type="checkbox" onchange="s.autoLive=this.checked;render()" '+(s.autoLive!==false?'checked':'')+'>')+
+    row('Пропускать превью автоматически','<input type="checkbox" onchange="setSkipPreview(this.checked);render()" '+(typeof wantSkipPreview==='function'&&wantSkipPreview()?'checked':'')+'>')+
     row('Запрашивать ИИ-план перед туром','<input type="checkbox" onchange="s.auto=this.checked;render()" '+(s.auto?'checked':'')+'>')+
     '<small>Ключи хранятся локально в %LocalAppData%\\Tribuna\\ai_config.json и никогда не передаются обратно в интерфейс. Один выбранный ИИ управляет и Менеджером, и всеми NPC.</small>'
   )
@@ -12364,6 +12365,59 @@ let roundFlow=null,liveFromRoundFlow=false
 function drainRound(it){while(!it.next().done){}}
 function advance(){if(!airLeft())drainRound(playRound())}
 function finish(){drainRound(finishSeason())}
+
+const SKIP_PREVIEW_KEY='tribuna.skipPreview'
+function wantSkipPreview(){
+ if(typeof s?.skipPreview==='boolean')return s.skipPreview
+ try{return localStorage.getItem(SKIP_PREVIEW_KEY)==='1'}catch{return false}
+}
+function setSkipPreview(on){
+ const v=!!on
+ if(s)s.skipPreview=v
+ try{localStorage.setItem(SKIP_PREVIEW_KEY,v?'1':'0')}catch{}
+ return v
+}
+function syncSkipPreviewFromStorage(){
+ if(!s||typeof s.skipPreview==='boolean')return wantSkipPreview()
+ try{
+  const raw=localStorage.getItem(SKIP_PREVIEW_KEY)
+  if(raw==='1'||raw==='0')s.skipPreview=raw==='1'
+ }catch{}
+ return wantSkipPreview()
+}
+function skipPreviewControls(){
+ const on=wantSkipPreview()
+ return '<label class="mini" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" '+(on?'checked ':'')+'onchange="setSkipPreview(this.checked)">Пропускать превью автоматически</label>'
+}
+function skipMatchPreview(button,event){
+ if(event?.detail>1)return
+ if(airBlocked())return
+ if(roundFlow)return
+ if(button)button.disabled=true
+ if(D.open){D.oncancel=null;D.close()}
+ if(s.auto&&!s.plan&&opponent()&&hosted&&aiCfg.ready){askPlan(true);return}
+ beginFixtures()
+}
+function previewHotkeys(e){
+ if(e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return
+ if(e.key!=='Escape'&&e.key!=='Enter')return
+ if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
+ if(!hasCareer||!D?.open)return
+ if(D.innerHTML.includes('Очный матч владельцев'))return
+ const start=D.querySelector('button[data-skip-preview],button[onclick*="skipMatchPreview"],button[onclick^="startFixture"]')
+ if(start&&!start.disabled){
+  e.preventDefault();e.stopPropagation()
+  skipMatchPreview(start,e)
+  return
+ }
+ const cup=D.querySelector('[data-cup-start]')
+ if(cup&&!cup.disabled){
+  e.preventDefault();e.stopPropagation()
+  continueFixtures(cup,e)
+ }
+}
+if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('keydown',previewHotkeys,true)
+
 function nextRound(event){
  if(event?.detail>1)return
  if(!s.done&&!IS_GUEST&&(dayIndex(s)<7||mid34()))return tick34()
@@ -12379,8 +12433,10 @@ function nextRound(event){
  if(s.done){advance();return}
  if(session24&&!getReadinessSummary().allReady)return toast('Ждём остальные ходы')
  if(!fixture()){beginFixtures();return}
+ syncSkipPreviewFromStorage()
  const [a,b]=fixture()
- modal('Превью матча',matchBrief(a,b)+'<div id="practiceModal">'+practice()+'</div><div class="row wrap">'+btn('Вернуться','D.close()')+'<button class="primary" onclick="startFixture(this,event)">Сыграть матч →</button></div>')
+ if(wantSkipPreview()){skipMatchPreview();return}
+ modal('Превью матча',matchBrief(a,b)+'<div id="practiceModal">'+practice()+'</div>'+skipPreviewControls()+'<div class="row wrap">'+btn('Вернуться','D.close()')+'<button data-skip-preview class="primary" onclick="skipMatchPreview(this,event)">Пропустить превью →</button><button onclick="startFixture(this,event)">Сыграть матч →</button></div><p class="mini">Esc / Enter — пропустить превью и начать матч. Space — тоже запускает матч. Автопропуск можно снова включить здесь или во вкладке «Менеджер».</p>')
  D.scrollTop=0
 }
 function startFixture(button,event){
@@ -12426,10 +12482,17 @@ function continueFixtures(button,event){
    const btnTxt=(typeof val==='object'&&val.button)?val.button:'Сыграть кубковый матч →'
    if(session24&&val?.kind==='preview')airStart({a:val.a,b:val.b,stage:val.stage,note:noteTxt})
    D.onclose=null
-   D.innerHTML=html+'<div class="row"><small>'+escapeText(noteTxt)+'</small><button class="primary" data-cup-start '+(airLeft()?'disabled':'')+' onclick="continueFixtures(this,event)">'+escapeText(btnTxt)+'</button></div>'
+   const cupDisabled=!!airLeft()
+   const cupSkip=val?.kind==='preview'
+   D.innerHTML=html+(cupSkip?skipPreviewControls():'')+'<div class="row wrap"><small>'+escapeText(noteTxt)+'</small>'+(cupSkip?'<button data-skip-preview class="primary" data-cup-start '+(cupDisabled?'disabled':'')+' onclick="continueFixtures(this,event)">Пропустить превью →</button>':'')+'<button class="'+(cupSkip?'':'primary')+'" data-cup-start '+(cupDisabled?'disabled':'')+' onclick="continueFixtures(this,event)">'+escapeText(btnTxt)+'</button></div>'+(cupSkip?'<p class="mini">Esc / Enter — пропустить превью (когда таймер эфира позволяет).</p>':'')
    D.oncancel=e=>e.preventDefault()
    if(!D.open)D.showModal()
    D.scrollTop=0
+   if(cupSkip&&wantSkipPreview()&&!cupDisabled&&!session24){
+     const b=D.querySelector('[data-skip-preview],[data-cup-start]')
+     if(b&&!b.disabled){continueFixtures(b);return}
+   }
+   if(cupSkip&&wantSkipPreview()&&session24&&cupDisabled)airAuto=true
    return
  }
  roundFlow=null

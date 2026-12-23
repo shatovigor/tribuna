@@ -62,7 +62,7 @@ function keyboard35(e){
  if(e.code!=='Space'||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||!hasCareer||!hub.hidden||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[contenteditable=true],button:focus-visible,a:focus-visible'))return
  if(e.repeat){e.preventDefault();return}
  if(D.open){
-  const b=D.querySelector('[data-cup-start],button[onclick^="startFixture"]')
+  const b=D.querySelector('[data-skip-preview],[data-cup-start],button[onclick*="skipMatchPreview"],button[onclick^="startFixture"]')
   if(b&&!b.disabled){e.preventDefault();b.click()}
   return
  }
