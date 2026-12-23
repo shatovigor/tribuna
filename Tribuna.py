@@ -372,7 +372,7 @@ def ai_event_brain(payload: dict) -> dict:
     if mode == 'press':
         prompt = (
             AI_EVENT_SYSTEM
-            + ' Сгенерируй пресс-конференцию владельца клуба из 2-3 острых вопросов журналистов, '
+            + ' Сгенерируй пресс-конференцию владельца клуба из 2-3 вопросов. Используй по порядку имена из journalists, учитывай индивидуальную манеру style каждого журналиста. Задавай вопросы, '
             + 'основанных на реальном club_context (последний матч, позиция, состав, философия, турниры). '
             + 'Верни строго JSON: {"questions": [{"journalist": str, "question": str, "answers": ['
             + '{"tone": "Амбициозно"|"Дипломатично"|"Жёстко", "text": str, "fan": int (-5..5), "morale": int (-5..5), "trust": int (-4..4)}]}]} '
@@ -493,7 +493,7 @@ class Game(BaseHTTPRequestHandler):
                 return self.send({},403)
             try:
                 from room import room
-                return self.send(room(self._read_json(12000000)))
+                return self.send(room(self._read_json(64000000)))
             except Exception:
                 return self.send({},400)
 

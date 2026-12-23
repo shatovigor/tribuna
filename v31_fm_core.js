@@ -691,12 +691,13 @@ function fmAcceptTransferRoomOffer(offerId) {
     fm.transferRoom.installments.push({
       id: o.id,
       label: p.n + ' (' + buyer.name + ')',
-      perRound: +(o.deferred / o.rounds).toFixed(2),
+      remainingUnits: Math.round(o.deferred * 100),
+      perRound: Math.ceil(Math.round(o.deferred * 100) / o.rounds) / 100,
       left: o.rounds
     });
   }
   if (o.sellOn > 0) {
-    fm.transferRoom.sellOns.push({ uid: p.uid, name: p.n, club: buyer.name, pct: o.sellOn });
+    fm.transferRoom.sellOns.push({ uid: p.uid, name: p.n, club: buyer.name, clubId: buyer.i, pct: o.sellOn });
   }
   fm.transferRoom.offers = fm.transferRoom.offers.filter(x => x.uid !== p.uid);
   s.plan = null;
@@ -835,7 +836,9 @@ function fmFinanceProjection() {
   const stadiumMaint = +(0.12 + s.seat * 0.005 + (typeof districtEffects === 'function' ? districtEffects().maint : 0) + (typeof v25FacilityUpkeep === 'function' ? v25FacilityUpkeep() : 0)).toFixed(2);
   const totalOut = +(playerWages + staffWages + stadiumMaint).toFixed(2);
   const netPerRound = +(totalIn - totalOut).toFixed(2);
-  const proj12 = +(s.cash + netPerRound * 12).toFixed(2);
+  const scheduled12 = fm.transferRoom.installments.reduce((total, x) =>
+    total + (Number.isInteger(x.remainingUnits) && x.left <= 12 ? x.remainingUnits / 100 : Math.min(12, x.left) * x.perRound), 0);
+  const proj12 = +(s.cash + (netPerRound - instPerRound) * 12 + scheduled12).toFixed(2);
   const ffp = typeof ffpStatus === 'function' ? ffpStatus() : { level: 'ok', text: 'В норме' };
 
   return {
@@ -855,9 +858,15 @@ function fmProgressRound() {
   if (fm.transferRoom.installments.length) {
     for (const inst of fm.transferRoom.installments) {
       if (inst.left > 0) {
+        if (Number.isInteger(inst.remainingUnits)) {
+          const units = Math.ceil(inst.remainingUnits / inst.left);
+          inst.perRound = units / 100;
+          inst.remainingUnits -= units;
+        }
         inst.left--;
         if (typeof money === 'function') money(inst.perRound, 'Рассрочка TransferRoom: ' + inst.label);
         else s.cash += inst.perRound;
+        if (inst.left && Number.isInteger(inst.remainingUnits)) inst.perRound = Math.ceil(inst.remainingUnits / inst.left) / 100;
       }
     }
     fm.transferRoom.installments = fm.transferRoom.installments.filter(x => x.left > 0);

@@ -183,6 +183,7 @@ function scoutingReach(clubId=s?.id){
 }
 function transferBlockReason(c,p,buy=true){
   if(!c||!p)return 'Игрок недоступен'
+  if(p.uid===1926)return 'Игорь Шатов не подлежит продаже или аренде'
   if(p.loan)return 'Действует аренда'
   if(c.players.length<=16)return 'В клубе мин. 16 игроков'
   const need=({в:1,з:3,п:2,н:1}[p.p]||1)
@@ -364,24 +365,26 @@ function applyPromotionsAndRelegations(){
   return planned
 }
 
-function recordSeasonArchiveAndCareers(){
+function recordSeasonArchiveAndCareers(year=s.year){
   if(!s)return
   // 1. Club Season Archive
   let myTbl=table(league(s.id))
   let pos=myTbl.findIndex(c=>c.i===s.id)+1
   let cMine=mine()
-  let topSc=cMine.players.slice().sort((a,b)=>(pst(b)[2]-pst(a)[2]))[0]
+  const leagueMatches=s.tournLog?.league?.[league(s.id)]||[]
+  const topSc=aggregate33(leagueMatches,null,s.id).filter(p=>p.v[2]>0).sort((a,b)=>b.v[2]-a.v[2])[0]
+  const full=new Map(aggregate33(comps33().flatMap(c=>c.list)).map(p=>[p.id,p]))
   let netFin=Math.round(sum((s.ledger||[]).map(x=>x[2]))*100)/100
   s.seasonArchive??=[]
   s.seasonArchive.unshift({
-    season:s.year,clubId:s.id,club:cMine.name,league:L[league(s.id)],
-    pos,pts:cMine.pts,gf:cMine.gf,ga:cMine.ga,
-    topScorer:topSc?(topSc.n+' ('+pst(topSc)[2]+')'):'—',
-    netFin,trophies:(s.trophies||[]).filter(t=>t.includes(String(s.year))).length
+    season:year,clubId:s.id,club:cMine.name,league:L[league(s.id)],
+    pos,pts:pts(cMine),gf:cMine.f,ga:cMine.a,
+    topScorer:topSc?(name33(topSc.id)+' ('+topSc.v[2]+')'):'—',
+    netFin,trophies:(s.trophies||[]).filter(t=>Number(t[0])===year).length
   })
   // 2. FFP 3-season history
   s.ffpHistory??=[]
-  s.ffpHistory.push({season:s.year,net:netFin})
+  s.ffpHistory.push({season:year,net:netFin})
   if(s.ffpHistory.length>3)s.ffpHistory.shift()
   // 3. Record Player Career Logs + Position-aware 30+ decline + Retirements + Regens
   let retiredCount=0
@@ -391,14 +394,14 @@ function recordSeasonArchiveAndCareers(){
     let toRetire=[]
     for(const p of c.players){
       const st=pst(p)
-      const avgR=st[13]?Math.round((st[12]/st[13]))/10:6.5
+      const totals=full.get(p.uid)
       p.career??=[]
-      if(st[0]>0||c===cMine){
-        p.career.push({season:s.year,club:c.name,league:lgName,apps:st[0],goals:st[2],assists:st[3],avgRating:avgR.toFixed(1),ovr:p.r})
+      if(totals||st.apps>0||c===cMine){
+        p.career.push({season:year,club:totals?[...totals.clubs].map(titleOf).join(' / '):c.name,league:lgName,apps:totals?.n??st.apps,goals:totals?.v[2]??st.g,assists:totals?.v[3]??st.a,avgRating:(totals?.avg||st.avg||0).toFixed(2),ovr:p.r,minutes:totals?.v[1]??st.mins,mvp:totals?.star||0})
         if(p.career.length>15)p.career.shift()
       }
       p.valHistory??=[]
-      p.valHistory.push({season:s.year,val:price(p)})
+      p.valHistory.push({season:year,val:price(p)})
       if(p.valHistory.length>8)p.valHistory.shift()
       // Position-aware realistic decline for 30+
       const ageNext=(p.age||24)+1
@@ -567,6 +570,7 @@ function tickTransferMarketV25(){
     let fee=Math.round(price(pl)*(0.9+Math.random()*0.25)*10)/10
     seller.players.splice(seller.players.indexOf(pl),1)
     buyer.players.push(pl)
+    sellOn32(pl,seller,fee)
     adjustClubRelation(buyer.i,seller.i,4)
     s.transferFeed.unshift({w:s.week+1,text:'⇄ '+pl.n+' ('+pl.r+'): '+seller.name+' → '+buyer.name+' за '+fmt(fee)})
   }
@@ -683,6 +687,7 @@ function execAdvDeal(kind,clubId,uid){
     if(s.cash<clause)return toast('Недостаточно средств')
     seller.players.splice(seller.players.indexOf(pl),1)
     mine().players.push(pl)
+    sellOn32(pl,seller,clause)
     money(-clause,'Отступные • '+pl.n)
     s.spent+=clause
     adjustClubRelation(s.id,clubId,-12)
@@ -830,7 +835,7 @@ function buildCalendarEvents(){
       const isH2H=humanIds.includes(pair[0])&&humanIds.includes(pair[1])&&pair[0]!==pair[1]
       const played=pair.length>=4
       events.push({
-        w:w+1,date:dateLbl,cat:'match',
+        w:w+1,date:date34(w+1,7),day:7,cat:'match',
         badge:isH2H?'⚔ ОЧНЫЙ МАТЧ':(isHome?'Дома':'В гостях'),
         color:isH2H?'#ef4444':'#22c55e',
         title:team(cid).name+(isHome?' vs ':' @ ')+team(oppId).name,
@@ -838,33 +843,29 @@ function buildCalendarEvents(){
         played,isH2H
       })
     }
-    // Domestic & European Cup rounds on their scheduled weeks
-    if(w>0&&w%3===2){
-      events.push({w:w+1,date:dateLbl,cat:'cup',badge:'Кубок',color:'#eab308',title:'Раунд национальных кубков',sub:'Игры на выбывание с участием всех дивизионов пирамиды'})
+    const n=w+1, u=s.cups?.find(c=>c.id==='ucl')
+    if(euro34(n)){
+      const k=euroWeeks34().indexOf(n), classic=!!u?.pools33, limit=classic?13:17
+      const stages=['1/8 · 1','1/8 · 2','1/4 · 1','1/4 · 2','1/2 · 1','1/2 · 2','Финал']
+      const pair=u?.schedule?.[k]?.find(p=>clubIds.some(id=>p.includes(id)))
+      const label=classic?k<6?'Группа · '+(k+1)+'/6':stages[k-6]:k<8?'Общий этап · '+(k+1)+'/8':k<10?'Стыки · '+(k-7):stages[k-10]
+      if(k<limit)events.push({w:n,day:3,date:date34(n,3),cat:'cup',badge:'ЛЧ',color:'#60a5fa',title:'Лига чемпионов · '+label,sub:pair?pair.map(id=>titleOf(id)).join(' — '):'Окно турнира'})
+      events.push({w:n,day:3,date:date34(n,3),cat:'cup',badge:'УЕФА',color:'#69c7ff',title:k<15?'Лига Европы и Лига конференций':'Лига Европы',sub:'Окно турниров'})
     }
-    const roundNum=w+1
-    if(roundNum===1){
-      events.push({w:1,date:dateLbl,cat:'important',badge:'Жеребьёвка',color:'#38bdf8',title:'Жеребьёвка общего этапа УЕФА (36 клубов) и лиг',sub:'ЛЧ (8 туров), ЛЕ (8 туров), ЛК (6 туров) — единая таблица'})
-    }
-    if(roundNum>=2&&roundNum%2===0&&roundNum<=34){
-      const stIdx=roundNum/2
-      const euroStage=stIdx<=8?('Общий этап УЕФА · Тур '+stIdx+'/8'):stIdx<=10?('Стыковые матчи 1/16 · матч '+(stIdx-8)):stIdx<=12?('1/8 финала УЕФА · матч '+(stIdx-10)):stIdx<=14?('1/4 финала УЕФА · матч '+(stIdx-12)):stIdx<=16?('1/2 финала УЕФА · матч '+(stIdx-14)):'Финал еврокубков УЕФА'
-      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'УЕФА',color:'#60a5fa',title:euroStage,sub:'Единая таблица на 36 клубов и плей-офф (ЛЧ / ЛЕ / ЛК)'})
-    }
-    if([3,7,11,15,19,23,27,31,35].includes(roundNum)){
-      events.push({w:roundNum,date:dateLbl,cat:'cup',badge:'Кубки',color:'#c084fc',title:'Окно кубков стран и сборных',sub:'Кубок страны, Клубный мир и турниры сборных (с РФ)'})
-    }
+    if(domestic34(n))events.push({w:n,day:3,date:date34(n,3),cat:'cup',badge:'Кубки',color:'#c084fc',title:'Кубковые соревнования',sub:'Кубки стран и турниры сборных'})
   }
+  events.sort((a,b)=>a.w-b.w||(a.day||1)-(b.day||1))
   return events.filter(e=>calFilter==='all'||e.cat===calFilter)
 }
 function calendarPage(){
   const evs=buildCalendarEvents()
   const curW=s.week+1
   const rows=evs.map(e=>{
-    const isNow=e.w===curW
+    const past=e.w<curW||e.w===curW&&e.day===3&&s.mid34===dayKey()
+    const isNow=!past&&e.w===curW&&(!e.day||e.day===Math.max(1,dayIndex(s)))
     return '<div class="row" style="padding:7px 10px;border-radius:8px;margin-bottom:4px;background:'+(e.isH2H?'#31181c':isNow?'#16322b':'#0f1e2b')+';border-left:4px solid '+e.color+'">'+
       '<div><b>Тур '+e.w+'</b> <small>('+e.date+')</small> <span class="badge-acad" style="border-color:'+e.color+';color:'+e.color+'">'+e.badge+'</span><br>'+escapeText(e.title)+'<small style="display:block">'+escapeText(e.sub)+'</small></div>'+
-      '<div>'+(isNow?'<b class="green">Сейчас</b>':e.w<curW?'<small>Прошло</small>':'<small>Скоро</small>')+'</div>'+
+      '<div>'+(isNow?'<b class="green">Сейчас</b>':past?'<small>Прошло</small>':'<small>Скоро</small>')+'</div>'+
     '</div>'
   }).join('')||'<p class="mini">Событий по фильтру нет.</p>'
   return '<div class="row wrap" style="margin-bottom:10px;gap:6px">'+

@@ -565,7 +565,8 @@ function fmHubPage() {
     ['scouting', '🔎 Скаутинг и TransferRoom'],
     ['datahub', '📊 Дата-Хаб'],
     ['medical', '🏥 Медцентр'],
-    ['vision', '🎯 Видение и Финансы']
+    ['vision', '🎯 Видение и Финансы'],
+    ['staff', '👔 Обязанности персонала']
   ];
   const nav = '<div class="fm-subnav">' +
     subtabs.map(([id, label]) => '<button class="mini-btn ' + (fm.tab === id ? 'primary' : '') + '" onclick="fmSetTab(\'' + id + '\')">' + label + '</button>').join('') +
@@ -578,6 +579,7 @@ function fmHubPage() {
   else if (fm.tab === 'datahub') body = fmDataHubView();
   else if (fm.tab === 'medical') body = fmMedicalView();
   else if (fm.tab === 'vision') body = fmVisionFinanceView();
+  else if (fm.tab === 'staff' && typeof fmStaffDelegationView === 'function') body = fmStaffDelegationView();
   else body = fmPortalView();
 
   return nav + body;

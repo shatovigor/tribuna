@@ -4,6 +4,7 @@ let aiEventBusy=false,negState=null,pressState=null,trialPool=[]
 function pushWorldNews(text,kind='league'){
   if(!s)return
   if(!Array.isArray(s.worldNews))s.worldNews=[]
+  if(text.includes(mine().name)||mine().players.some(p=>text.includes(p.n)))send35('Клуб','Пресс-служба','В новостях',text,0)
   s.worldNews.unshift({week:s.week||0,year:s.year||2024,kind,text})
   if(s.worldNews.length>40)s.worldNews.length=40
 }
@@ -386,6 +387,7 @@ async function submitNegotiationOffer(){
         if(s.cash>=ns.offer){
           c.players.splice(c.players.indexOf(p),1)
           mine().players.push(p)
+          sellOn32(p,c,ns.offer)
           s.spent+=ns.offer;money(-ns.offer,'Трансфер (переговоры) • '+p.n)
           note('Трансфер • Подписан '+p.n+' из «'+c.name+'» за '+fmt(ns.offer))
           pushWorldNews('Сделка закрыта: «'+mine().name+'» купил '+p.n+' за '+fmt(ns.offer)+'.','transfer')
@@ -411,7 +413,7 @@ async function submitNegotiationOffer(){
 
 /* ===== INTERACTIVE PRESS CONFERENCE ===== */
 function buildLocalPressQuestions(){
-  let lm=s.last?(team(s.last.a).name+' '+s.last.teams[0].score+':'+s.last.teams[1].score+' '+team(s.last.b).name):'старт сезона'
+  let lm=s.last?(titleOf(s.last.a)+' '+s.last.teams[0].score+':'+s.last.teams[1].score+' '+titleOf(s.last.b)):'старт сезона'
   let surp=getSurplusPlayers().length
   return [
     {
@@ -436,19 +438,24 @@ function buildLocalPressQuestions(){
 }
 
 async function openPressConference(){
-  pressState={idx:0,questions:buildLocalPressQuestions(),source:'Локальный пул прессы',loading:hosted&&aiCfg&&aiCfg.ready,summary:[]}
+  if(s.pressKey35===dayKey())return toast('Пресс-конференция уже проведена. Итоги в почте.')
+  if(pressState?.career35===s&&pressState?.key35===dayKey()&&pressState.idx>0)return renderPressModal()
+  pressState={career35:s,key35:dayKey(),idx:0,questions:buildLocalPressQuestions().map(ask35),source:'Локальный пул прессы',loading:hosted&&aiCfg&&aiCfg.ready,summary:[]}
+  const session=pressState,owner35=s
   renderPressModal()
   if(pressState.loading){
     try{
       let r=await fetch('/ai-event',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({mode:'press',club_context:buildClubContext()})
+        body:JSON.stringify({mode:'press',club_context:buildClubContext(),journalists:pressTeam35()})
       })
       let d=await r.json()
+      if(s!==owner35||session!==pressState||!D.open)return
       if(r.ok&&d&&Array.isArray(d.questions)&&d.questions.length){
-        pressState.questions=d.questions;pressState.source=d.source||'ИИ'
+        pressState.questions=d.questions.map(ask35);pressState.source=d.source||'ИИ'
       }
     }catch(e){}
+    if(s!==owner35||session!==pressState||!D.open)return
     pressState.loading=false
     renderPressModal()
   }
@@ -468,20 +475,19 @@ function renderPressModal(){
   }
   let q=ps.questions[ps.idx]
   let html='<div class="mini" style="opacity:.8;margin-bottom:6px">Вопрос '+(ps.idx+1)+' из '+ps.questions.length+' • '+escapeText(ps.source)+'</div>'+
-    '<div class="line"><b>'+escapeText(q.journalist)+'</b><p style="margin:6px 0">«'+escapeText(q.question)+'»</p></div>'+
+    '<div class="line"><b>'+escapeText(q.journalist)+" · "+escapeText(q.reporter?.style||"")+'</b><p style="margin:6px 0">«'+escapeText(q.question)+'»</p></div>'+
     '<div class="build-list">'+q.answers.map((a,i)=>'<div class="brow" style="cursor:pointer" onclick="answerPress('+i+')"><div><b>['+escapeText(a.tone)+']</b><small>'+escapeText(a.text)+'</small></div><button class="mini-btn">Ответить</button></div>').join('')+'</div>'
   modal('Пресс-конференция владельца',html)
 }
 
 function answerPress(ansIdx){
-  if(!pressState)return
+  if(!pressState||pressState.loading||s.pressKey35===dayKey())return
   let q=pressState.questions[pressState.idx],a=q?.answers[ansIdx]
   if(!a)return
-  applyInboxDelta(a)
-  pressState.summary.push('['+a.tone+'] '+a.text+' (фанаты '+(a.fan>=0?'+':'')+a.fan+', мораль '+(a.morale>=0?'+':'')+a.morale+')')
+  pressState.summary.push(conference35(q,a))
   pressState.idx++
   if(pressState.idx>=pressState.questions.length){
-    note('Пресс-конференция • Владелец ответил журналистам ('+pressState.source+')')
+    s.pressKey35=dayKey();send35('Пресса','Пресс-служба','Итоги пресс-конференции',pressState.summary.join('\n\n'),0);saveCareer()
     pushWorldNews('Владелец «'+mine().name+'» провёл пресс-конференцию: «'+a.text.slice(0,90)+'»','league')
   }
   renderPressModal()

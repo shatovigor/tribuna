@@ -55,7 +55,7 @@ function trainOne(c,o,plan,mail,ix=dayIndex(o)){
  for(const p of c.players){
    if(p.inj>0){rehab.push(p.n);continue}
    if(ix===0&&p.age<=22)p.focus=({в:'phys',з:'def',п:'pass',н:'att'})[p.p]
-   const light=fresh(p)<65+doc*.16
+   const light=!!o?.fm?.medical?.light?.[p.uid]||fresh(p)<65+doc*.16
    const delta=light?4:[5,-1,topic==='Физподготовка'?-4:1,-1,0,1,0][ix]
    const base=light?1:[1,4,5,5,4,2,1][ix]
    const gain=Math.round(base*(.62+coach/200+mental(p,3)/500))
@@ -72,17 +72,20 @@ function trainOne(c,o,plan,mail,ix=dayIndex(o)){
  o.weekWork={key:dayKey(),day:ix+1,plan}
  if(!mail)return
  const manager=o.staff?.find(x=>x.id==='manager')?.name||'Менеджер'
- const date=s.year+'/'+(s.year+1)+' · Тур '+(s.week+1)+' · День '+(ix+1)
+ const date=date34(s.week+1,ix+1)+' · Тур '+(s.week+1)
  const text=['На поле — '+after.length+'. Средняя свежесть — '+(after.length?Math.round(after.reduce((a,b)=>a+b,0)/after.length):0)+'%.',
    top?'Опыт развития за занятие — '+points+'. В числе лучших — '+top+' (+'+lead+').':'Индивидуальная работа без прироста опыта.',
    rest.length?'Врач снизил нагрузку для '+rest.join(', ')+'.':'Ограничений нагрузки нет.',
    rehab.length?'Реабилитация — '+rehab.join(', ')+'.':'В лазарете никого.',
    ix<6?'Завтра — '+plan[ix+1]+'.':'Недельный план выполнен.'].join(' ')
+ daily32(c,o,ix,topic,rest,rehab)
+ if(o===s)send35('Занятия',manager,topic,text,2,date)
  o.trainingMail??=[]
  o.trainingMail.unshift({date,manager,topic,text,read:false})
  o.trainingMail.length=Math.min(56,o.trainingMail.length)
 }
 function trainDay(event){
+ if(!IS_GUEST&&!(event?.detail>1))return tick34(true)
  if(event?.detail>1||s.done||roundFlow||dayIndex(s)>=7||IS_GUEST&&guestState.ready)return
  const plan=dayIndex(s)?s.weekWork.plan:trainingPlan(mine(),s)
  trainOne(mine(),s,plan,true)
@@ -93,27 +96,32 @@ function applyLoad(){
  settleLoanLists()
  for(const c of s.clubs){
    const o=squadOwner(c.i)
+   if(!o&&s.activeLeagues&&!activeLeague(league(c.i))){
+     // Без ежедневных расчётов неигровых лиг. Рост по-прежнему ограничен потенциалом.
+     for(const p of c.players){
+       if(p.inj>0){p.inj--;continue}
+       p.fit=Math.min(100,fresh(p)+4)
+       if(p.age<=31&&p.r<p.pot)p.playXP=(p.playXP||0)+Math.round(16+mental(p,3)/10)
+       if(p.age<=23&&p.r<p.pot&&typeof updatePlayerAttributesDaily==='function'){
+         const topic=['Физподготовка','Пас и движение','Позиционная атака','Стандарты'][(s.week+p.uid)%4]
+         updatePlayerAttributesDaily(p,c,null,topic,{intensity:4})
+       }
+     }
+     continue
+   }
    if(o&&dayIndex(o)>=7)continue
    const plan=dayIndex(o)?o.weekWork.plan:trainingPlan(c,o)
-   for(let d=dayIndex(o);d<7;d++)trainOne(c,o,plan,!!o,d)
+   for(let d=o?dayIndex(o):s.workKey34===dayKey()?s.workDay34:0;d<7;d++)trainOne(c,o,plan,!!o,d)
  }
  s.load=0
 }
-function trainingLink(){
- const unread=(s.trainingMail||[]).filter(x=>!x.read).length
- return btn('Почта штаба'+(unread?' · '+unread+' новых':''),'trainingInbox()')
-}
-function trainingInbox(){
- const mail=s.trainingMail||[]
- modal('Почта • Тренировки',mail.map((x,i)=>'<details '+(i?'':'open')+'><summary>'+escapeText(x.date+' • '+x.topic)+'</summary><small>'+escapeText(x.manager)+'</small><p>'+escapeText(x.text)+'</p></details>').join('')||'<p>Первый отчёт появится после занятия.</p>')
- for(const x of mail)x.read=true
- saveCareer();render()
-}
+function trainingLink(){return btn('Письма · '+unread34(),'go(16)')}
+function trainingInbox(){go(16)}
 function practice(){
  const i=dayIndex(s),plan=i?s.weekWork.plan:trainingPlan(mine(),s)
  const name=s.staff.find(x=>x.id==='manager')?.name||'Менеджер'
  return '<b>'+escapeText(name)+'</b><small> · План менеджера</small>'+plan.map((t,k)=>row((k<i?'✓ ':'')+'День '+(k+1),k===i?'<b class="green">'+t+'</b>':t)).join('')+
-   '<div class="row wrap">'+(!D.open&&i<7&&!s.done?'<button onclick="trainDay(event)">Провести день</button>':'')+(!D.open?trainingLink():'')+'</div><small>До матча штаб выполнит оставшиеся занятия автоматически.</small>'
+   '<div class="row wrap">'+(!D.open&&i<7&&!s.done?'<button onclick="trainDay(event)">Провести день</button>':'')+(!D.open?trainingLink():'')+'</div><small>Среда — кубки, пятница — подготовка, воскресенье — чемпионат.</small>'
 }
 
 function weekDesk(){

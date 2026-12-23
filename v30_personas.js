@@ -145,7 +145,7 @@ function getDialogueMem(charId, createIfMissing) {
 // UNIVERSAL CHARACTER PERSONA (LAZY, DETERMINISTIC, ZERO SAVE BLOAT)
 // ============================================================
 
-function getCharacterPersona(charId, ctx) {
+function basePersona35(charId, ctx) {
   const id = String(charId || 'coach');
   const mem = getDialogueMem(id, false);
 
@@ -260,7 +260,7 @@ function getCharacterPersona(charId, ctx) {
           trust: mem.trust, respect: mem.respect, mood: mem.mood, promises: mem.promises, ref: p, clubIdx: ci
         };
       }
-      const seed = (Math.imul(p.uid || 1, 2654435761) ^ Math.imul((ci + 1), 40503)) >>> 0;
+      const seed = (Math.imul(p.uid || 1, 2654435761) ^ office35().seed) >>> 0;
       const a = p.attrs || {};
       const dims = {
         ambition: _v30Clamp(42 + (seed % 46) + (p.r >= 80 ? 10 : 0) + (p.age <= 22 ? 6 : 0), 15, 98),

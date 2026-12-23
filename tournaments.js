@@ -175,8 +175,9 @@ function euroPrizeRates(cupId){
 function seedEuroLeaguePhase(c,roundsCount=8){
   const list=c.participants.slice(0,36)
   c.participants=list
+  const classic=c.id==="ucl"&&list.length===32
   const potCount=roundsCount===6?6:4
-  const potSize=36/potCount
+  const potSize=list.length/potCount
   // Seed by title holder + UEFA coef + club reputation/power
   const prevWin=s?.euroHolders?.[c.id]
   const sorted=list.slice().sort((a,b)=>{
@@ -193,7 +194,8 @@ function seedEuroLeaguePhase(c,roundsCount=8){
     pots.push(arr)
     for(const id of arr)potOf[id]=p+1
   }
-  const scheduleRounds=roundsCount===6?build36x6Draw(pots):build36x8Draw(pots)
+  if(classic){roundsCount=6;c.pools33=draw33(pots)}
+  const scheduleRounds=classic?calendar33(c.pools33):roundsCount===6?build36x6Draw(pots):build36x8Draw(pots)
   // Build per-club opponent map for draw card UI
   const opponents={}
   for(const id of list)opponents[id]=[]
@@ -218,7 +220,7 @@ function seedEuroLeaguePhase(c,roundsCount=8){
   if(s&&Array.isArray(s.worldNews)){
     const myOpps=opponents[s.id]
     const extra=myOpps?(' Соперники «'+mine().name+'»: '+myOpps.map(o=>titleOf(o.opp)+' ('+(o.home?'Д':'Г')+')').join(', ')+'.'):''
-    const txt='Жеребьёвка общего этапа '+c.title+' (сезон '+s.year+'/'+(s.year+1)+'): 36 клубов в единой таблице, '+roundsCount+' туров.'+extra
+    const txt=classic?'Лига чемпионов • восемь групп по четыре клуба.'+extra:'Жеребьёвка общего этапа '+c.title+' (сезон '+s.year+'/'+(s.year+1)+'): 36 клубов в единой таблице, '+roundsCount+' туров.'+extra
     s.worldNews.unshift({w:s.week||0,text:txt,cat:'intl'})
     if(myOpps)note('Жеребьёвка • '+c.title+' (Корзина '+potOf[s.id]+'): '+myOpps.slice(0,4).map(o=>titleOf(o.opp)+' ('+(o.home?'Д':'Г')+')').join(', ')+'…')
   }
@@ -278,22 +280,14 @@ function* playEuroMatch(c,a,b,stage,label,week,firstLegRec=null){
   if(own||secSide){
     ;[x,y]=yield* timedMatch(a,b,true,own?{title:c.title+' · '+label,stage:label,crowd:crowd.crowd,heat:crowd.heat}:{title:c.title+' · '+label,stage:label,crowd:secAtt.crowd,heat:secAtt.heat})
   }else{
-    const pa=power(team(a)),pb=power(team(b))
-    const delta=(pa-pb)*0.068+(stage==='Финал'?0:0.14)
-    x=goals(clip(1.34+delta,0.22,3.4))
-    y=goals(clip(1.24-delta,0.18,3.2))
+    ;[x,y]=match(a,b,true,{title:c.title,stage:label})
   }
   secondCupResult(a,b,x,y,stage)
   c.stats.matches++;c.stats.goals+=x+y
   const scorers=[],scA=[],scB=[],asA=[],asB=[]
-  for(const [si,side,total] of [[0,a,x],[1,b,y]]){
-    for(let i=0;i<total;i++){
-      const sc=pickCupScorer(side)
-      recordCupStat(c,sc);scorers.push(sc.name);(si?scB:scA).push(sc.name)
-      if(Math.random()<0.75){const as=pickCupScorer(side);recordCupStat(c,as,true);(si?asB:asA).push(as.name)}else (si?asB:asA).push('')
-    }
-  }
-  if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(c,{stage:label||stage,a,b,x,y,pen:'',scA,scB,asA,asB,crowd:crowd?.crowd||secAtt?.crowd||0})
+  const full33=take33(c,a,b,scA,scB,asA,asB)
+  scorers.push(...scA,...scB)
+  if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(c,{full33,stage:label||stage,a,b,x,y,pen:'',scA,scB,asA,asB,crowd:crowd?.crowd||secAtt?.crowd||0})
   return {a,b,x,y,own,crowd,scorers}
 }
 
@@ -315,8 +309,8 @@ function* stepEuroCup(c,week){
 
   // 1) LEAGUE PHASE (stages 0 .. Lrounds-1)
   if(n<Lrounds){
-    stage='Общий этап'
-    label='Общий этап · тур '+(n+1)+' из '+Lrounds
+    stage=c.pools33?'Групповой этап':'Общий этап'
+    label=stage+' · тур '+(n+1)+' из '+Lrounds
     const roundPairs=c.schedule[n]||[]
     for(const [a,b] of roundPairs){
       const res=yield* playEuroMatch(c,a,b,stage,label,week,null)
@@ -342,6 +336,7 @@ function* stepEuroCup(c,week){
     c.stages.push(lines);c.stageNames.push(label)
 
     // After final League Phase round -> finalize table, pay rank bonuses, run Play-offs draw!
+    if(n===Lrounds-1&&c.pools33){resolve33(c,rates);return true}
     if(n===Lrounds-1){
       const ranked=euroLeagueRank(c.table)
       ko.top8=ranked.slice(0,8).map(t=>t.id)
@@ -377,7 +372,7 @@ function* stepEuroCup(c,week){
 
   // 2) KNOCKOUT PHASE:
   // Play-offs 1/16 (2 legs) -> R16 (2 legs) -> QF (2 legs) -> SF (2 legs) -> Final (1 leg)
-  const koIdx=n-Lrounds
+  const koIdx=n-Lrounds+(c.pools33?2:0)
   const isFinal=koIdx===8
   const isSecond=!isFinal&&(koIdx%2===1)
   const stageMap=['Стыковые матчи (1/16)','Стыковые матчи (1/16)','1/8 финала','1/8 финала','Четвертьфинал','Четвертьфинал','Полуфинал','Полуфинал','Финал']
@@ -422,6 +417,7 @@ function* stepEuroCup(c,week){
       winners.push(win)
       suffix=' • сумма '+aggA+':'+aggB+(pen?' • пен. '+pen:'')+' → '+titleOf(win)
     }
+    const report=ensureTournLog().cup[c.id]?.at(-1);if(report){report.p=pen;report.tie=suffix}
     const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+suffix
     lines.push(line)
     if(own){
@@ -535,6 +531,7 @@ function* champions(c,week){
       winners.push(win)
       suffix=' • сумма '+A+':'+B+(pen?' • пен. '+pen:'')+' → '+titleOf(win)
     }
+    const report=ensureTournLog().cup[c.id]?.at(-1);if(report){report.p=pen;report.tie=suffix}
     const line=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+suffix
     lines.push(line)
     if(own){
@@ -556,6 +553,7 @@ function* champions(c,week){
 }
 
 function regulations(c){
+  if(c.pools33)return groups33(c)
   if(c.format==='uefa_league'){
     const Lrounds=c.leagueRounds||8
     const potCount=Lrounds===6?6:4
@@ -607,21 +605,13 @@ function regulations(c){
 
 function seasonAwards(l){
   const teamsByRank=table(l)
-  const eligible=teamsByRank.flatMap(c=>c.players.map(p=>({p,c,st:pst(p)}))).filter(x=>x.st.mins>0)
-  const minimum=Math.floor(rounds(s.id)*30)
+
   const awards=teamsByRank.slice(0,3).map((c,i)=>[['🥇 Чемпион','🥈 Серебро','🥉 Бронза'][i],c.name,pts(c)+' очк.'])
-  function prize(name,filter,value,unit){
-    const first=eligible.filter(filter).sort((a,b)=>value(b)-value(a)||a.st.mins-b.st.mins||a.p.uid-b.p.uid)[0]
-    if(first)awards.push([name,first.p.n+' · '+first.c.name,value(first)+unit])
-  }
-  prize('Золотая бутса',t=>t.st.g>0,t=>t.st.g,' гол.')
-  prize('Лучший ассистент',t=>t.st.a>0,t=>t.st.a,' асс.')
-  prize('Игрок сезона',t=>t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
-  prize('Лучший молодой игрок',t=>t.p.age<=21&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
-  prize('Лучший вратарь',t=>t.p.p==='в'&&t.st.mins>=minimum,t=>+t.st.avg.toFixed(2),' балла')
+  const comp=comps33().find(c=>c.lg===l)
+  if(comp)for(const [name,[p]] of awards33(comp,aggregate33(comp.list)))awards.push([name,p[0]+' · '+p[1],p[2]])
   return awards
 }
 function ceremony(year){
   if(!year?.awards)return ''
-  return '<section class="awards24"><small>'+L[league(s.id)]+' · '+year.year+'/'+(year.year+1)+'</small><h2>Награды сезона</h2>'+year.awards.map(([award,winner,value])=>row(award,'<b>'+escapeText(winner)+'</b><small>'+value+'</small>')).join('')+'<small>Оценки учитываются от '+Math.floor(rounds(s.id)*30)+' минут в лиге. Молодые игроки — до 21 года включительно. При равенстве показателей выше игрок с меньшим числом минут, затем с меньшим номером в базе.</small></section>'
+  return '<section class="awards24"><small>'+L[year.leagueId??league(s.id)]+' · '+year.year+'/'+(year.year+1)+'</small><h2>Награды сезона</h2>'+year.awards.map(([award,winner,value])=>row(award,'<b>'+escapeText(winner)+'</b><small>'+value+'</small>')).join('')+'<small>Оценки учитываются от '+Math.floor(rounds(s.id)*30)+' минут в лиге. Молодые игроки — до 21 года включительно. При равенстве показателей выше игрок с меньшим числом минут, затем с меньшим номером в базе.</small></section>'
 }

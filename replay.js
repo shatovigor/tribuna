@@ -2,7 +2,24 @@ let anim,cam=0,clipIndex=0,liveActions=false,replaySpeed=1,replayPaused=false,re
 let liveTimer=null,livePlaying=false,liveSpeed=2,liveCursor=0,liveFilter='all',liveTab='stats'
 
 function replay(){liveMatch(false)}
-function stopLive(){if(liveTimer){clearInterval(liveTimer);liveTimer=null}livePlaying=false;cancelAnimationFrame(anim)}
+let standAudio32=null,lastRoar32=null
+function muteStand32(){
+ if(standAudio32)standAudio32.ctx.close().catch(()=>{})
+ standAudio32=null
+}
+function sound32(b){
+ if(standAudio32){muteStand32();b.textContent='Звук трибун';return}
+ try{
+ const ctx=new AudioContext(),src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),volume=ctx.createGain()
+ standAudio32={ctx,volume}
+ const buf=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),d=buf.getChannelData(0)
+ for(let j=0;j<d.length;j++)d[j]=(Math.random()*2-1)*(.75+.2*Math.sin(12*Math.PI*j/d.length))
+ src.buffer=buf;src.loop=true;filter.type='bandpass';filter.frequency.value=590;filter.Q.value=.75
+ volume.gain.value=.08;src.connect(filter).connect(volume).connect(ctx.destination);src.start()
+ b.textContent='Выключить звук'
+ }catch(err){muteStand32();b.textContent='Звук недоступен'}
+}
+function stopLive(){muteStand32();if(liveTimer){clearInterval(liveTimer);liveTimer=null}livePlaying=false;cancelAnimationFrame(anim)}
 
 function liveMatch(autoStart=true){
   if(!s.last)return toast('Сначала сыграйте хотя бы один тур')
@@ -121,7 +138,7 @@ function renderLiveModal(){
     '<div class="row"><h3>' +escapeText(r.title||('Матч-центр • Тур '+r.round))+(r.stage?' • '+escapeText(r.stage):'')+(r.crowd?' • '+r.crowd.toLocaleString('ru-RU')+' зрит.':'')+'</h3><button onclick="D.close()">Закрыть</button></div>'+
     '<div id="liveScoreboard" class="scoreboard"></div>'+
     '<div class="row wrap" style="margin:8px 0;gap:6px">'+
-      '<button id="btnLivePlay" class="primary" onclick="toggleLivePlay()">⏸ Пауза</button>'+
+      '<button onclick="sound32(this)">Звук трибун</button><button id="btnLivePlay" class="primary" onclick="toggleLivePlay()">⏸ Пауза</button>'+
       '<button class="'+(liveSpeed===1?'playing':'')+'" onclick="setLiveSpeed(1)">1x</button>'+
       '<button class="'+(liveSpeed===2?'playing':'')+'" onclick="setLiveSpeed(2)">2x</button>'+
       '<button class="'+(liveSpeed===4?'playing':'')+'" onclick="setLiveSpeed(4)">4x</button>'+
@@ -184,6 +201,11 @@ function updateLiveView(){
       '<div class="sb-mid"><div class="sb-score">'+sc[0]+' : '+sc[1]+'</div><div class="sb-clock">'+stTxt+'</div>'+(r.motm&&finished?'<div class="mini green">★ Игрок матча: '+escapeText(r.motm.name)+' ('+r.motm.rating+')</div>':'')+'</div>'+
       '<div class="sb-team right">'+club(r.b)+'<small class="mini">'+escapeText(r.teams[1].form)+' • '+escapeText(r.teams[1].style)+'</small>'+(goalsB?'<small class="green">'+goalsB+'</small>':'')+'</div>'
   }
+  if(standAudio32&&lastEv!==lastRoar32&&lastEv?.type==='goal'){
+    const {ctx,volume}=standAudio32,t=ctx.currentTime
+    volume.gain.cancelScheduledValues(t);volume.gain.setTargetAtTime(.31,t,.06);volume.gain.setTargetAtTime(.08,t+1,.65)
+  }
+  lastRoar32=lastEv
   let bp=$('#btnLivePlay')
   if(bp)bp.textContent=finished?'↺ Повторить матч':livePlaying?'⏸ Пауза':(lastEv.type==='ht'?'▶ 2-й тайм':'▶ Продолжить')
   let list=shown.filter(e=>liveFilter==='all'||e.key||e.type==='goal'||e.type==='ht'||e.type==='ft'||(e.type==='rc'||e.type==='red')||e.type==='vip').slice().reverse()
@@ -302,7 +324,7 @@ function play(index,resume=false){
 
   // Pre-seed deterministic crowd dots on stands
   let crowdDots=[]
-  for(let k=0;k<180;k++){
+  for(let k=0;k<180+Math.floor(480*Math.min(1,r.capacity?r.crowd/r.capacity:(r.heat||45)/100));k++){
     let h=(k*2654435761)>>>0
     let side=k%2===0
     let cx=side?(-54+(h%108)):(dir*(56+((h>>8)%10)))
@@ -545,6 +567,19 @@ function play(index,resume=false){
       g.fillText(e.name+' ('+e.m+"')",W/2,H/2+20)
     }
 
+    g.save()
+    if(r.weather==='Дождь'){
+      g.strokeStyle='rgba(209,236,255,.43)';g.beginPath()
+      for(let j=0;j<110;j++){let x=(j*349+W-220*t)%W,y=(j*147+t*970)%H;g.moveTo(x,y);g.lineTo(x-3,y+10)}
+      g.stroke()
+    }
+    if(e.type==='goal'&&t>.78){
+      const u=(t-.78)/.22
+      for(let j=0;j<72;j++){g.fillStyle=['#ffe487','#48eaae','#fff'][j%3];g.fillRect((j*157+Math.sin(j+u*8)*14+W)%W,H*(u*(.6+j%7*.08)-j%9*.04),4,7)}
+    }
+    g.fillStyle='rgba(3,14,24,.83)';g.fillRect(12,12,158,30)
+    g.font='bold 14px Segoe UI';g.fillStyle='#fff';g.textAlign='left';g.fillText(e.m+'′  •  '+(r.weather||'Повтор'),24,32)
+    g.restore()
     if(t<1)anim=requestAnimationFrame(frame)
   }
   anim=requestAnimationFrame(frame)

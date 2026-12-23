@@ -18,9 +18,7 @@ function ensureTournLog() {
 
 function resetTournLogForNewSeason() {
   if (!s) return;
-  try {
-    archiveSeasonTournaments();
-  } catch (e) {}
+  // The finished season was archived before the year changed.
   s.tournLog = { league: {}, cup: {} };
 }
 
@@ -165,6 +163,24 @@ function v30RecordCupMatch(cup, info) {
     cup.stats.teams[key] = rec;
   }
 
+  if(info.full33){
+    const rec=info.full33
+    rec.day34=3;rec.p=info.pen||'';rec.r=info.stage;arr.push(rec)
+    rowsFor33(rec).forEach((side,i)=>{
+      for(const p of side){
+        const [name,pos]=ensureTournLog().people[p[0]],key=name+' ('+(i?nameB:nameA)+')'
+        if(p[10]||p[11]){
+          const v=cup.stats.cards[key]??={y:0,r:0};v.y+=p[10];v.r+=p[11]
+        }
+        if(pos==='в'){
+          const v=cup.stats.gk[key]??={cs:0,ga:0,m:0}
+          const conceded=rec.g.filter(g=>g[0]!==i&&g[1]>p[13]&&(p[13]+p[1]>=90||g[1]<=p[13]+p[1])).length
+          v.m++;v.ga+=conceded;if(!conceded&&p[1]>=60)v.cs++
+        }
+      }
+    })
+    return
+  }
   // GK clean sheets & goals conceded in cup
   for (const [side, ga] of [[a, y], [b, x]]) {
     let gkName = null, clubNm = typeof titleOf === 'function' ? titleOf(side) : String(side);
@@ -407,8 +423,8 @@ function v30MatchReportHtml(rec, title) {
   const nameB = typeof rec.b === 'number' && typeof titleOf === 'function' ? titleOf(rec.b) : String(rec.b);
   const st = rec.st || [8, 7, 4, 3, 12, 10, 50, 18000];
   const stInfo = _v30StadiumInfo(rec.a, st[7]);
-  const possA = st[6] || 50, possB = 100 - possA;
-  const xgA = ((st[4] || 0) / 10).toFixed(2), xgB = ((st[5] || 0) / 10).toFixed(2);
+  const possA = st[6] ?? 50, possB = 100 - possA;
+  const xgA = (rec.extra?.[0]?.[9] / 100 || (st[4] || 0) / 10).toFixed(2), xgB = (rec.extra?.[1]?.[9] / 100 || (st[5] || 0) / 10).toFixed(2);
 
   const bar = (label, vA, vB, dispA, dispB) => {
     const tot = Math.max(0.01, (+vA || 0) + (+vB || 0));
@@ -436,7 +452,7 @@ function v30MatchReportHtml(rec, title) {
     : '<p class="mini">Без карточек.</p>';
 
   const rLabel = typeof rec.r === 'number' ? ('Тур ' + rec.r) : String(rec.r || '');
-  return '<div class="v30-report-head">' +
+  return (rec.rows?'':'<p class="mini">Упрощённый протокол · часть показателей расчётная</p>')+'<div class="v30-report-head">' +
       '<div class="mini" style="opacity:.8">' + escapeText(title || '') + (rLabel ? ' • ' + escapeText(rLabel) : '') + '</div>' +
       '<div class="v30-scoreline"><span>' + escapeText(nameA) + '</span><strong>' + rec.x + ' : ' + rec.y + '</strong><span>' + escapeText(nameB) + '</span></div>' +
       (rec.p ? '<div class="mini green">Серия пенальти: победа ' + escapeText(rec.p) + '</div>' : '') +
@@ -448,7 +464,7 @@ function v30MatchReportHtml(rec, title) {
       bar('Владение мячом', possA, possB, possA + '%', possB + '%') +
       bar('Удары', st[0], st[1], st[0], st[1]) +
       bar('Удары в створ', st[2], st[3], st[2], st[3]) +
-      bar('xG (ожидаемые голы)', +xgA, +xgB, xgA, xgB) +
+      bar('xG (ожидаемые голы)', +xgA, +xgB, xgA, xgB) + extra33(rec,bar) +
     '</div>';
 }
 

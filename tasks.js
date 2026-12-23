@@ -36,7 +36,7 @@ function giveJob(event){
    j.left=scoutDuration();j.uids=picked.map(p=>p.uid)
    for(let p of picked)p.watch=j.left
  }
- s.jobs[id]=j
+ s.jobs[id]=j;send35("Отчёты",j.name,"Принято · "+j.title,"Срок выполнения — "+j.left+" т.",17)
  note(who.name+' • '+j.title+' · туров '+j.left)
  render()
 }
@@ -63,8 +63,8 @@ function runJobs(){
    }else if(id==='staff:doc'){
      result=list.filter(p=>p.inj>0||fresh(p)<75).map(p=>p.n+' · '+(p.inj?'травма, туров '+p.inj:'свежесть '+Math.round(fresh(p))+'%')).join(', ')||'Травм и выраженной усталости нет.'
    }else result='При полной трибуне до '+fmt(s.ticket*s.seat/1000)+' за домашний матч. Цена билета '+s.ticket+' €. Болельщики '+s.fan+'%.'
-   j.result=result
-   note(j.name+' • '+result)
+   j.finished=s.week;j.result=result
+   report35(id,j);s.log.unshift(j.name+' • '+result);s.log.length=Math.min(s.log.length,70)
    const log=s.npcChat[id]??=[]
    log.push({role:'npc',text:result,source:'Итог поручения',week:s.week})
    s.npcChat[id]=log.slice(-20)

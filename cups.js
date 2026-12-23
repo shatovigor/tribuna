@@ -100,9 +100,10 @@ function* stepCupRound(cup,weekLabel){
     cup.stats.matches++
     cup.stats.goals+=(x+y)
     let scA=[],scB=[],asA=[],asB=[]
-    for(let g=0;g<x;g++){let sc=pickCupScorer(a);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(a);recordCupStat(cup,as,true);asA.push(as.name)}else asA.push('');scA.push(sc.name)}
-    for(let g=0;g<y;g++){let sc=pickCupScorer(b);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(b);recordCupStat(cup,as,true);asB.push(as.name)}else asB.push('');scB.push(sc.name)}
-    if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(cup,{stage:stName,a,b,x,y,pen,scA,scB,asA,asB,crowd:attendance?.crowd||secAtt?.crowd||0})
+    const full33=isClubMatch?take33(cup,a,b,scA,scB,asA,asB):null
+    if(!full33)for(let g=0;g<x;g++){let sc=pickCupScorer(a);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(a);recordCupStat(cup,as,true);asA.push(as.name)}else asA.push('');scA.push(sc.name)}
+    if(!full33)for(let g=0;g<y;g++){let sc=pickCupScorer(b);recordCupStat(cup,sc,false);if(Math.random()<0.75){let as=pickCupScorer(b);recordCupStat(cup,as,true);asB.push(as.name)}else asB.push('');scB.push(sc.name)}
+    if(typeof v30RecordCupMatch==='function')v30RecordCupMatch(cup,{full33,stage:stName,a,b,x,y,pen,scA,scB,asA,asB,crowd:attendance?.crowd||secAtt?.crowd||0})
     let scoreStr=titleOf(a)+' '+x+' : '+y+' '+titleOf(b)+(pen?' • пен. '+pen:'')
     let scNote=(scA.length||scB.length)?' ['+[...scA.slice(0,2),...scB.slice(0,2)].join(', ')+']':''
     lines.push(scoreStr+scNote)
@@ -199,6 +200,7 @@ function buildEuroQualifiers(){
   const uclQuotas=[[1,5],[2,4],[3,4],[4,4],[5,4],[0,3],[6,2],[7,2],[8,2],[9,2],[14,1],[15,1],[18,1]]
   for(const [lg,cnt] of uclQuotas)takeFrom(lg,cnt,uclList)
   fillTo36(uclList)
+  if(!s.modernUcl33)for(const id of uclList.splice(32)){used.delete(id);queues.find(q=>q.l===league(id))?.clubs.unshift(id)}
 
   const uelList=[]
   if(typeof s.euroHolders?.uecl==='number'&&team(s.euroHolders.uecl)&&!used.has(s.euroHolders.uecl)){
@@ -259,16 +261,15 @@ function initCups(){
 
 function* advanceCupsWindow(week){
   if(!s||!Array.isArray(s.cups)||!s.cups.length)initCups()
-  if(week%2===0){
+  if(euro34(week)){
     for(const ec of s.cups){
-      if((ec.format==='uefa_league'||ec.groups)&&!ec.done&&ec.lastWindow!==week&&week>=ec.startWeek){
+      if((ec.format==='uefa_league'||ec.groups)&&!ec.done&&ec.lastWindow!==week&&(week>=ec.startWeek||week===1)){
         ec.lastWindow=week
         yield* stepCupRound(ec,week)
       }
     }
   }
-  const windows=[3,7,11,15,19,23,27,31,35]
-  if(!windows.includes(week))return
+  if(!domestic34(week))return
   if(s.cupWindowDone>=week)return
   s.cupWindowDone=week
   let played=0
@@ -332,7 +333,7 @@ function* finishSeason(){
   let uclW=s.cups.find(x=>x.id==='ucl')?.win||'—'
   if(typeof updateStaffAttributes==='function')updateStaffAttributes(s,mine(),{seasonEnd:true,trophy:r===1,promoted:false,relegated:false})
   if(typeof archiveSeasonTournaments==='function')archiveSeasonTournaments()
-  s.past.unshift({awards:seasonAwards(l),year:s.year,r,league:tables[l][0].name,world:uclW,value:valuation(),winners:s.cups.map(x=>[x.title,x.win||'—'])})
+  s.past.unshift({book33:book33(),leagueId:l,awards:seasonAwards(l),year:s.year,r,league:tables[l][0].name,world:uclW,value:valuation(),winners:s.cups.map(x=>[x.title,x.win||'—'])})
   note('Финиш • '+r+' место. Чемпион — '+tables[l][0].name)
 }
 
@@ -392,7 +393,7 @@ function cups(){
   }
 
   let info=box('Международный календарь и статистика турниров',
-    '<p class="mini">Еврокубки УЕФА (ЛЧ, ЛЕ, ЛК — действующий формат: единая таблица на 36 клубов, 8/6 туров + стыки 1/16 и плей-офф) проходят по чётным турам. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
+    '<p class="mini">Еврокубки УЕФА (ЛЧ — группы, ЛЕ и ЛК — общий этап и стыки) проходят по чётным турам. Кубки стран, остальные еврокубки, клубный мир и турниры сборных (с участием <b>России</b>) проходят по ходу сезона в отдельных окнах туров <b>3, 7, 11, 15, 19, 23, 27, 31, 35</b> (не пересекаются с чётными турами ЛЧ) и завершаются к финалу сезона. Выбирайте любой турнир, чтобы смотреть живую сетку, протоколы, бомбардиров и Зал славы.</p>'+nav
   )
   return info+userCupHtml+grid(box('Турниры ('+filtered.length+')','<div class="build-list">'+listHtml+'</div>'),detailHtml)
 }

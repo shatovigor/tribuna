@@ -1,11 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+import os
+from pathlib import Path
+sdk=Path(os.environ.get("WEBVIEW2_SDK_DIR","C:/Program Files/Microsoft Office/root/Office16/ADDINS/Microsoft Power Query for Excel Integrated/bin"))
+web_files=[(str(sdk/n),'.') for n in ('Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll')]
 a = Analysis(
     ['Tribuna.py'],
     pathex=[],
     binaries=[('TribunaWindow.exe', '.')],
-    datas=[('Owner.html', '.'),('friend.html','.')],
+    datas=[('Owner.html', '.'),('friend.html','.')]+web_files,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

@@ -73,12 +73,12 @@ function test(){global.confirm=()=>true;
  assert(!livePlaying&&!liveTimer,'Live timer must stop after closing Match-Center')
  assert.equal(uclCup.stages.length,0)
  assert.equal(domCup.stages.length,0)
- // Week 2: League -> close -> UCL preview -> continue -> UCL live -> close (no Domestic Cup collision!)
- beginFixtures()
- assert(D.open&&!s.last.cup&&s.last.round===2,'Week 2 must show League match BEFORE UCL')
- assert.equal(uclCup.stages.length,0,'UCL must not run in parallel with League match')
- D.close()
- assert(roundFlow&&D.open&&D.innerHTML.includes('Лига чемпионов УЕФА'),'UCL preview must open only after League Match-Center closes')
+ // Wednesday stop before the Sunday league fixture.
+ nextRound()
+ assert.equal(dayIndex(s),3);assert.equal(s.week,1);assert(!D.open)
+ nextRound()
+ assert(roundFlow&&D.open&&D.innerHTML.includes('Лига чемпионов УЕФА'))
+ assert.equal(uclCup.stages.length,0)
  assert(!livePlaying,'No live match may run while UCL preview is open')
  continueFixtures({disabled:false},{detail:1})
  assert(D.open&&s.last.cup&&s.last.title.includes('Лига чемпионов УЕФА')&&s.last.events.length>0&&s.last.crowd>0,'UCL must open its own Match-Center')
@@ -87,15 +87,18 @@ function test(){global.confirm=()=>true;
  assert(!livePlaying&&!liveTimer)
  assert.equal(uclCup.stages.length,1)
  assert.equal(domCup.stages.length,0,'Domestic Cup must not collide with UCL week 2')
- // Week 3: League -> close -> Domestic Cup preview -> continue -> Domestic Cup live -> close (no UCL collision!)
+ assert.equal(s.week,1);assert(!D.open)
+ nextRound();nextRound();assert.equal(dayIndex(s),7)
+ beginFixtures()
+ assert(D.open&&!s.last.cup&&s.last.round===2)
+ D.close();assert(!roundFlow&&!D.open)
+ // Week 3: Domestic cup, then league
  // Ensure our club is in the first-round preliminary pair of the 20-team domestic cup (not on a bye)
  const domIdx=domCup.active.indexOf(s.id)
  if(domIdx>0){const tmp=domCup.active[0];domCup.active[0]=s.id;domCup.active[domIdx]=tmp}
- beginFixtures()
- assert(D.open&&!s.last.cup&&s.last.round===3,'Week 3 must show League match BEFORE Domestic Cup')
- assert.equal(domCup.stages.length,0,'Domestic Cup must not run in parallel with League match')
- D.close()
- assert(roundFlow&&D.open&&D.innerHTML.includes('Кубок страны'),'Domestic Cup preview must open only after League Match-Center closes')
+ nextRound();assert.equal(dayIndex(s),3)
+ nextRound();assert.equal(s.week,2)
+ assert(roundFlow&&D.open&&D.innerHTML.includes('Кубок страны'))
  assert(!livePlaying,'No live match may run while Domestic Cup preview is open')
  continueFixtures({disabled:false},{detail:1})
  assert(D.open&&s.last.cup&&s.last.title.includes('Кубок страны')&&s.last.events.length>0&&s.last.crowd>0,'Domestic Cup must open its own Match-Center')
@@ -104,6 +107,10 @@ function test(){global.confirm=()=>true;
  assert(!livePlaying&&!liveTimer)
  assert.equal(domCup.stages.length,1)
  assert.equal(uclCup.stages.length,1,'UCL must not collide with Domestic Cup week 3')
+ assert.equal(s.week,2);assert(!D.open)
+ nextRound();nextRound();beginFixtures()
+ assert(D.open&&!s.last.cup&&s.last.round===3)
+ D.close();assert(!roundFlow&&!D.open)
  console.log('Sequential League/UCL/Cup live flow & non-overlapping schedule OK')
 
  // Full 2nd Owner Guest-to-Host Sync, District, Transfers, Conflict Refund & Match-Center Replay
@@ -160,7 +167,7 @@ function test(){global.confirm=()=>true;
 
  // Autonomous guest-driven turns (s.second.autoAdvance = true)
  start(19,[0])
- const [aa,ab]=fixture(),h2hOppId=aa===19?ab:aa,autoOppId=teams(0).find(c=>c.i!==19&&c.i!==h2hOppId).i
+ const [aa,ab]=fixture(),h2hOppId=aa===19?ab:aa,autoOppId=teams(0).find(c=>c.i!==19&&c.i!==h2hOppId&&!s.draw[0][1].some(p=>p.includes(19)&&p.includes(c.i))).i
  addOwner('net',autoOppId)
  s.second.autoAdvance=true
  s.autoLive=true
@@ -250,4 +257,5 @@ function test(){global.confirm=()=>true;
 
  console.log('Five owner modes, fixture and staff checks OK')
 }
+
 

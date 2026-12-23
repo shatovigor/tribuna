@@ -165,6 +165,7 @@ function localPlan(c,other){
   let atk=(c===mine()&&s.phil&&s.phil.attack>=70)
   let formation=d<-4?'5-3-2':(d>2||atk)?'4-3-3':'4-4-2'
   let style=d<-4?'counter':tired>5?'balance':atk?'control':d>3?'control':'press'
+  if(c.hire32&&!squadOwner(c.i)&&tired<=5)style=c.hire32.style
   return {formation,style,rotation:tired>3?2:1,source:'Штаб',reason:'Разница сил '+d.toFixed(1)+'. '+(atk?'Играем в атакующий комбинационный футбол по философии владельца. ':tired>3?'Дадим отдохнуть уставшим игрокам.':d<-4?'Сыграем компактно и поищем свободные зоны за обороной.':'Попробуем забрать инициативу в центре.')}
 }
 function lineup(c,plan){
@@ -173,7 +174,7 @@ function lineup(c,plan){
   if(left.length<11)left.push(...c.players.filter(p=>p.inj&&(!p.loan||p.loan.to===c.i)))
   let xi=[]
   let youthBoost=(c===mine()&&s.phil&&s.phil.youth>=65)?(s.phil.youth-60)*0.08:0
-  let value=p=>p.r-(100-fresh(p))*(.075+plan.rotation*.12)+((p.morale??76)-75)*0.06+(p.academy?youthBoost:0)
+  let value=p=>p.r+(p.chance32===s.week+1?3:0)-(100-fresh(p))*(.075+plan.rotation*.12)+((p.morale??76)-75)*0.06+(p.academy?youthBoost:0)
   left.sort((a,b)=>value(b)-value(a))
   for(let [k,pos] of [...'взпн'].entries())for(let j=0;j<need[k];j++){
     let idx=left.findIndex(p=>p.p===pos)
@@ -341,12 +342,13 @@ function* simulateGame(a,b,cup,meta,interactive){
   for(let p of A.players)ensurePlayerV2(p,a)
   for(let p of B.players)ensurePlayerV2(p,b)
   const weather=pick(['Ясно','Облачно','Ясно','Дождь','Ветер']),strict=.83+Math.random()*.34
+  const goals33=[],cards33=[],rows33=[[],[]]
   const sides=[A,B].map((c,i)=>{
     const owner=squadOwner(c.i),human=owner&&owner!==s
     const chosen=human?(cup?(owner.cupPlan||owner.move):owner.move):owner===s&&!cup?s.plan:null
     const side=lineup(c,{...(chosen?.formation?chosen:localPlan(c,i?A:B))})
     side.owner=owner
-    side.boss=jobScore(owner||{id:c.i},'manager')
+    side.boss=owner?jobScore(owner,'manager'):c.hire32?.rating??jobScore({id:c.i},'manager')
     side.motivation=jobScore(owner||{id:c.i},'coach',1)
     side.spirit=0
     return side
@@ -357,7 +359,9 @@ function* simulateGame(a,b,cup,meta,interactive){
   let momentum=0 // -100..+100 (positive = home)
   if(detail)events.push({m:0,type:'kickoff',i:0,text:'Стартовый свисток! '+A.name+' принимает '+B.name+'.',score:[0,0],key:true})
   if(detail)events[0].text+=' • '+weather+' • Судья: '+(strict>1.06?'строгий':strict<.94?'либеральный':'умеренный')
-  const active=interactive?{a,b,events,shots,initial,stoppage,round:cup?s.week:s.week+1,cup,title:meta?.title||L[league(a)]+' · Тур '+(s.week+1),stage:meta?.stage||'',crowd:meta?.crowd||0,heat:meta?.heat||0,minute:0,teams:sides.map(o=>({score:0,style:o.plan.style,form:o.plan.formation}))}:null
+  const active=interactive?{a,b,weather,capacity:meta?.capacity,events,shots,initial,stoppage,round:Math.min(rounds(s.id),s.week+1),cup,title:meta?.title||L[league(a)]+' · Тур '+(s.week+1),stage:meta?.stage||'',crowd:meta?.crowd||0,heat:meta?.heat||0,minute:0,teams:sides.map(o=>({score:0,style:o.plan.style,form:o.plan.formation}))}:null
+    let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
+    let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0)
   if(active)yield active
   for(let m=1;m<=totalMin;m++){
     if(active&&m>1){
@@ -395,8 +399,7 @@ function* simulateGame(a,b,cup,meta,interactive){
       }
     }
     if(!stats||m===1||(detail?(m%5===1||[46,56,64,72,80,86].includes(m)):(m===46||m===72)))stats=sides.map(o=>strength(o,m,meta))
-    let crowdBoost=meta?.crowd?clip((meta.crowd/30000)*0.9,0.2,1.6):0.6
-    let vipHome=(sides[0].c===mine()&&typeof v25FacilityLevel==='function'?(v25FacilityLevel('vip')-1)*0.22:0)+(typeof clubReputation==='function'?(clubReputation(sides[0].c.i)-50)*0.008:0);let homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
+    const homeEdge=cup?0:(1.35+crowdBoost+(stats[0].atm||0)*0.12+vipHome)
     let possProb=clip(.5+(stats[0].mid-stats[1].mid+homeEdge+momentum*0.025)*.0095,.26,.74)
     let i=Math.random()<possProb?0:1
     let side=sides[i],opp=sides[1-i],style=side.plan.style,against=opp.plan.style
@@ -415,13 +418,13 @@ function* simulateGame(a,b,cup,meta,interactive){
       let fouler=pickSlot(opp,[0,4,4,1])
       let cardRoll=Math.random()/strict*clip(1+(mental(fouler.p,2)-70)*.009,.65,1.3)
       if(cardRoll<0.011&&!fouler.red){
-        fouler.red=true;fouler.off=m;opp.rc++
+        fouler.red=true;fouler.off=m;opp.rc++;cards33.push([1-i,m,fouler.p.n,'r'])
         if(detail)events.push({m,type:'red',i:1-i,name:fouler.p.n,text:'КРАСНАЯ КАРТОЧКА! '+fouler.p.n+' ('+opp.c.name+') удалён за грубый фол! Команда остаётся в меньшинстве.',score:[sides[0].score,sides[1].score],key:true})
         stats=sides.map(o=>strength(o,m))
       }else if(cardRoll<0.14&&!fouler.red){
-        fouler.yc++;opp.yc++
+        fouler.yc++;opp.yc++;cards33.push([1-i,m,fouler.p.n,'y'])
         if(fouler.yc>=2){
-          fouler.red=true;fouler.off=m;opp.rc++
+          fouler.red=true;fouler.off=m;opp.rc++;cards33.push([1-i,m,fouler.p.n,'r'])
           if(detail)events.push({m,type:'red',i:1-i,name:fouler.p.n,text:'ВТОРАЯ ЖЁЛТАЯ и УДАЛЕНИЕ! '+fouler.p.n+' ('+opp.c.name+') покидает поле.',score:[sides[0].score,sides[1].score],key:true})
           stats=sides.map(o=>strength(o,m))
         }else if(detail){
@@ -436,6 +439,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         let victim=_candInj
         if(victim&&!victim.red){
           victim.p.inj=1+(Math.random()<clip(.5-(mental(victim.p,4)-70)*.012,.15,.85)?1:0)
+          if(side.c===mine())send35('Игроки','Медцентр','Травма · '+victim.p.n,victim.p.n+' получил повреждение. Прогноз — '+victim.p.inj+' т.',18,date34(s.week+1,cup?3:7))
           let sw=swap(side,m,false,victim)
           if(detail)events.push({m,type:'injury',i,name:victim.p.n,text:'Повреждение у '+victim.p.n+' ('+side.c.name+'). '+(sw?'Вынужденная замена на '+sw.in+'.':'Продолжает игру через боль.'),score:[sides[0].score,sides[1].score],key:true})
         }
@@ -451,7 +455,7 @@ function* simulateGame(a,b,cup,meta,interactive){
         side.shots++;taker.sh++;side.xg+=chance;taker.xg+=chance;if(chance>=0.30)side.bigChances++
         if(goal||kind==='Сейв'){side.sot++;taker.sot++}
         if(kind==='Сейв'){opp.saves++;gk.sv++}
-        if(goal){side.score++;taker.g++;if(!cup&&side.c===mine())names.push(taker.p.n);momentum=i===0?45:-45}
+        if(goal){side.score++;taker.g++;goals33.push([i,m,taker.p.n,taker.p.uid,'']);if(!cup&&side.c===mine())names.push(taker.p.n);momentum=i===0?45:-45}
         let sx=isPen?89:74+Math.random()*12,sy=50+(Math.random()-.5)*(isPen?6:36)
         let gtype=isPen?'с пенальти':'со штрафного'
         if(detail){
@@ -507,7 +511,9 @@ function* simulateGame(a,b,cup,meta,interactive){
     if(saved){opp.saves++;gk.sv++;if(Math.random()<0.35)side.corners++}
     if(goal){
       side.score++;shooter.g++
-      if(assister!==shooter&&Math.random()<0.78)assister.a++
+      const credited=assister!==shooter&&Math.random()<0.78
+      if(credited)assister.a++
+      goals33.push([i,m,shooter.p.n,shooter.p.uid,credited?assister.p.n:''])
       if(!cup&&side.c===mine())names.push(shooter.p.n)
       momentum=i===0?42:-42
     }
@@ -519,11 +525,11 @@ function* simulateGame(a,b,cup,meta,interactive){
       let sy=50+(Math.random()-.5)*(gtype==='дальним ударом'?44:34)
       shots.push({m,i,x:i===0?sx:100-sx,y:sy,xg:chance,kind,name:shooter.p.n,gtype})
       let txt=''
-      if(goal)txt='ГОЛ! '+shooter.p.n+' ('+side.c.name+') забивает '+gtype+(assister!==shooter?' с передачи '+assister.p.n:'')+'! Счёт '+sides[0].score+' : '+sides[1].score+'.'
+      if(goal)txt='ГОЛ! '+shooter.p.n+' ('+side.c.name+') забивает '+gtype+(goals33.at(-1)[4]?' с передачи '+assister.p.n:'')+'! Счёт '+sides[0].score+' : '+sides[1].score+'.'
       else if(wood)txt=pick(COMM_WOOD)+' '+shooter.p.n+' ('+side.c.name+') был в шаге от гола!'
       else if(saved)txt=pick(COMM_PASS)+' на '+shooter.p.n+' — опасный удар! '+pick(COMM_SAVE)+' ('+gk.p.n+').'
       else txt=shooter.p.n+' ('+side.c.name+') наносит удар '+gtype+'. '+pick(COMM_MISS)+'.'
-      events.push({m,type:goal?'goal':wood?'wood':saved?'save':'miss',i,idx,name:shooter.p.n,assist:assister!==shooter?assister.p.n:'',kind,gtype,chance,score:[sides[0].score,sides[1].score],lane:sy>50?1:-1,target:(Math.random()-.5)*5.8,from:fromIdx,quality,key:goal||wood||(saved&&chance>=0.16),has3d:true,text:txt})
+      events.push({m,type:goal?'goal':wood?'wood':saved?'save':'miss',i,idx,name:shooter.p.n,assist:goal?goals33.at(-1)[4]:'',kind,gtype,chance,score:[sides[0].score,sides[1].score],lane:sy>50?1:-1,target:(Math.random()-.5)*5.8,from:fromIdx,quality,key:goal||wood||(saved&&chance>=0.16),has3d:true,text:txt})
     }
   }
   if(detail)events.push({m:totalMin,type:'ft',i:0,text:'Финальный свисток! Итоговый счёт: '+A.name+' '+sides[0].score+' : '+sides[1].score+' '+B.name+'.',score:[sides[0].score,sides[1].score],key:true})
@@ -549,6 +555,10 @@ function* simulateGame(a,b,cup,meta,interactive){
       o.played.set(t.p,(o.played.get(t.p)||0)+mins)
       let r=calcRating(t,h,won,drew,mins)
       t.rate=r
+      rows33[i].push([t.p.uid,mins,t.g,t.a,Math.round(t.xg*100),t.sh,t.sot,t.kp,t.tk,t.sv,t.yc,+!!t.red,Math.round(r*10),t.on||0])
+      const reg=ensureTournLog()
+      reg.people??={}
+      reg.people[t.p.uid]??=[t.p.n,t.p.p,t.p.age]
       if(detail)ratings[i].push({n:t.p.n,p:t.p.p,uid:t.p.uid,mins,g:t.g,a:t.a,sh:t.sh,sv:t.sv,yc:t.yc,rc:t.red?1:0,r,acad:!!t.p.academy})
       if(r>motm.rating){motm={name:t.p.n,rating:r,team:i}}
       if(!cup&&c===mine()&&mins>0&&t.p.academy&&!s.gradApps.includes(t.p.uid))s.gradApps.push(t.p.uid)
@@ -568,7 +578,7 @@ function* simulateGame(a,b,cup,meta,interactive){
   if(detail){
     let totBall=Math.max(1,sides[0].ball+sides[1].ball)
     let rec={
-      a,b,events,shots,initial,ratings,motm,stoppage,round:cup?s.week:s.week+1,vipUsed:false,
+      a,b,weather,capacity:meta?.capacity,events,shots,initial,ratings,motm,stoppage,round:Math.min(rounds(s.id),s.week+1),vipUsed:false,
       cup:!!cup,title:meta?.title||(L[league(a)]+' · Тур '+(s.week+1)),stage:meta?.stage||'',
       crowd:meta?.crowd||0,heat:meta?.heat||0,pen:'',
       teams:sides.map(o=>({
@@ -590,7 +600,9 @@ function* simulateGame(a,b,cup,meta,interactive){
     }
   }
   if(!cup&&typeof fmPostMatchUpdate==='function')fmPostMatchUpdate(a,b,sides,meta)
-  if(!cup&&typeof v30RecordLeagueMatch==='function')v30RecordLeagueMatch(a,b,sides,events,meta)
+  const rec33=protocol33(a,b,sides,meta,weather,goals33,cards33,rows33)
+  if(cup)pending33=rec33
+  else (ensureTournLog().league[league(a)]??=[]).push(rec33)
   return [sides[0].score,sides[1].score,names]
 }
 

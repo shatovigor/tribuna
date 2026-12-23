@@ -20,7 +20,7 @@ function interest(a,b,stage='',week=s.week+1,ticket=s.ticket){
  if(mine().form.slice(-3).join('')==='ВВВ'){heat+=9;reasons.push('Три победы подряд')}
  heat=clip(heat,1,100)
  const capacity=home?s.seat*1000:Math.max(12000,Math.round((cupRating(a)-44)*1000))
- const price=home?ticket:(a===s.second?.id?s.second.move?.ticket??s.second.ticket:24)
+ const price=home?ticket:(a===s.second?.id?(s.second.mode==='ai'?(s.second.cash<10?32:24):s.second.move?.ticket??s.second.ticket):24)
  const fill=clip(.26+(home?s.fan:65)*.0065-(price-20)*.014+(home?districtEffects().fill*.01:0)+heat*.0048,.18,1)
  const crowd=Math.round(capacity*fill)
  return {heat,reasons,level:heat>=85?'Ажиотаж':heat>=60?'Высокий интерес':heat>=40?'Повышенный интерес':'Обычный интерес',crowd,capacity,gate:home?crowd*price/1e6:0}
@@ -47,7 +47,9 @@ let roundFlow=null,liveFromRoundFlow=false
 function drainRound(it){while(!it.next().done){}}
 function advance(){if(!airLeft())drainRound(playRound())}
 function finish(){drainRound(finishSeason())}
-function nextRound(){
+function nextRound(event){
+ if(event?.detail>1)return
+ if(!s.done&&!IS_GUEST&&(dayIndex(s)<7||mid34()))return tick34()
  if(airBlocked())return
  if(typeof isSimPaused==='function'&&isSimPaused()){toast('Симуляция остановлена ('+(s.simControl?.pausedBy||'Пауза')+') — возобновите для продолжения');return}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
@@ -90,7 +92,7 @@ function continueFixtures(button,event){
  if(!roundFlow)return
  while(roundFlow){
    let step
-   try{step=roundFlow.next()}catch(e){roundFlow=null;liveFromRoundFlow=false;throw e}
+   try{step=roundFlow.next()}catch(e){midFlow34=false;roundFlow=null;liveFromRoundFlow=false;throw e}
    if(step.done)break
    const val=step.value
    if(val&&typeof val==='object'&&val.kind==='live'){
@@ -103,7 +105,7 @@ function continueFixtures(button,event){
      continue
    }
    const html=typeof val==='string'?val:val.html
-   const noteTxt=(typeof val==='object'&&val.note)?val.note:'Кубковый матч • отдельный матч после тура'
+   const noteTxt=(typeof val==='object'&&val.note)?val.note:'Кубковый матч'
    const btnTxt=(typeof val==='object'&&val.button)?val.button:'Сыграть кубковый матч →'
    if(session24&&val?.kind==='preview')airStart({a:val.a,b:val.b,stage:val.stage,note:noteTxt})
    D.onclose=null
@@ -115,7 +117,8 @@ function continueFixtures(button,event){
  }
  roundFlow=null
  liveFromRoundFlow=false
- if(!session24)saveCareer()
+ if(midFlow34){midFlow34=false;render();return}
+ if(!session24)render()
  if(session24){
    airAuto=false
    for(const owner of getAllHumanOwners())owner.ready=false

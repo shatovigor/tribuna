@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
@@ -15,14 +15,15 @@ class Bootstrap {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException){}
             string office=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Microsoft Office\root\Office16\ADDINS\Microsoft Power Query for Excel Integrated\bin");
             string cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@".nuget\packages\microsoft.web.webview2\1.0.2365.46");
-            sdk=File.Exists(Path.Combine(office,"Microsoft.Web.WebView2.WinForms.dll"))?office:Path.Combine(cache,@"lib\net462");
+            string bundled=AppDomain.CurrentDomain.BaseDirectory;
+            sdk=File.Exists(Path.Combine(bundled,"Microsoft.Web.WebView2.WinForms.dll"))?bundled:File.Exists(Path.Combine(office,"Microsoft.Web.WebView2.WinForms.dll"))?office:Path.Combine(cache,@"lib\net462");
             if(!File.Exists(Path.Combine(sdk,"Microsoft.Web.WebView2.WinForms.dll")))throw new Exception("Нет библиотеки WebView2 WinForms. См. START-RU.txt.");
             AppDomain.CurrentDomain.AssemblyResolve+=(o,e)=>{
                 string name=new AssemblyName(e.Name).Name;
                 if(name!="Microsoft.Web.WebView2.Core" && name!="Microsoft.Web.WebView2.WinForms")return null;
                 return Assembly.LoadFrom(Path.Combine(sdk,name+".dll"));
             };
-            return Run(args,sdk==office?office:Path.Combine(cache,@"runtimes\win-x64\native"));
+            return Run(args,sdk==bundled?bundled:sdk==office?office:Path.Combine(cache,@"runtimes\win-x64\native"));
         } catch(Exception e) {
             if(args.Length>0 && args[0]=="--check"){File.WriteAllText("window-check.log",e.ToString());return 1;}
             MessageBox.Show(e.GetBaseException().Message,"Трибуна",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;

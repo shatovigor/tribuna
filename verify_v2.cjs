@@ -121,9 +121,9 @@ const testTail = [
 
   "// 5. Render all 13 UI pages + 4 stats subtabs + cup categories",
   "for (let p = 0; p < tabs.length; p++) { page = p; render(); }",
-  "for (let st = 0; st < 5; st++) { statsSub = st; page = 11; render(); }",
+  "for (let st = 0; st < 7; st++) { statsSub = st; page = 11; render(); }",
   "for (const cat of ['all','euro','world','national','domestic']) { cupCat = cat; page = 5; render(); }",
-  "console.log('All 14 UI pages, 5 stats subtabs, and 5 cup categories rendered cleanly.');",
+  "console.log('All 14 UI pages, 7 stats subtabs, and 5 cup categories rendered cleanly.');",
 
   "// 6. Full season + Offseason progression + v1.1/v2.0 -> v2.1 migration",
   "const s1LeagueDraw = JSON.stringify(s.draw[league(s.id)]);",
@@ -131,15 +131,11 @@ const testTail = [
   "while (!s.done) advance();",
   "// Verify UEFA 2024/25+ 36-team single-table format for UCL, UEL, UECL",
   "assert.equal(ucl.format, 'uefa_league', 'UCL must use uefa_league single-table format');",
-  "assert.equal(ucl.table.length, 36, 'UCL must have 36 teams in a single table');",
-  "assert.equal(ucl.pots.length, 4, 'UCL must have 4 seeding pots');",
-  "assert(ucl.table.every(t => t.n === 8), 'Every UCL club must play 8 League Phase matches');",
-  "for (const id of ucl.participants) { const opps = ucl.opponents[id]; assert.equal(opps.length, 8); assert.equal(new Set(opps.map(o => o.opp)).size, 8, '8 unique opponents'); assert(!opps.some(o => o.opp === id), 'No self-match'); assert.equal(opps.filter(o => o.home).length, 4, '4 home matches'); }",
-  "assert.equal(ucl.knockout.top8.length, 8, 'Top 8 direct to R16');",
-  "assert.equal(ucl.knockout.playoffs.length, 8, '9-24 play 8 two-legged play-off ties');",
-  "assert.equal(ucl.knockout.eliminated.length, 12, '25-36 eliminated');",
-  "assert.equal(ucl.stages.length, 17, 'UCL 8 league + 2 PO + 2 R16 + 2 QF + 2 SF + 1 Final = 17 stages');",
-  "assert.equal(ucl.stats.matches, 189, 'UCL total matches = 144 + 16 + 16 + 8 + 4 + 1 = 189');",
+  "assert.equal(ucl.table.length,32);assert.equal(ucl.pools33.length,8);assert.equal(ucl.pots.length,4);",
+  "for(const id of ucl.participants){const opps=ucl.opponents[id];assert.equal(opps.length,6);assert.equal(new Set(opps.map(o=>o.opp)).size,3);assert.equal(opps.filter(o=>o.home).length,3);for(const o of opps)assert(opps.some(t=>t.opp===o.opp&&t.home!==o.home))}",
+  "assert.equal(ucl.knockout.r16.length,8);assert.equal(ucl.knockout.eliminated.length,16);assert.equal(ucl.stages.length,13);assert.equal(ucl.stats.matches,125);assert.equal(s.tournLog.cup.ucl.length,125);",
+  "assert(s.past[0].book33.find(c=>c.key==='cucl').awards.length>5);",
+
   "assert(ucl.done && ucl.win, 'UCL must finish with a winner');",
   "const uecl = s.cups.find(c => c.id === 'uecl');",
   "assert.equal(uecl.table.length, 36); assert.equal(uecl.leagueRounds, 6); assert.equal(uecl.stages.length, 15); assert.equal(uecl.stats.matches, 153);",
@@ -188,7 +184,7 @@ const testTail = [
   "// GPT Bug #4 + Double Relegation: Temza relegating in [0,20,21] moves to 20 (NOT 21), and in [0] activates league 20",
   "start(19, [0, 20, 21]); mine().l = 38; mine().a = 999; applyPromotionsAndRelegations(); assert.equal(league(19), 20, 'Must relegate only 1 tier RPL->FNL, never double-relegate to PFL');",
   "start(19, [0]); mine().l = 38; mine().a = 999; applyPromotionsAndRelegations(); assert.equal(league(19), 20); assert.equal(activeLeague(20), true, 'Destination league 20 must be activated when human club relegates');",
-  "console.log('Full season, UEFA 36-table, draws, MP settings, economy chain & regression fixes ALL PASSED! Save size:', Math.round(store[key].length / 1024), 'KB');"
+  "console.log('Full season, UEFA groups, draws, MP settings, economy chain & regression fixes ALL PASSED! Save size:', Math.round(store[key].length / 1024), 'KB');"
 ].join('\n');
 
 eval(source + '\n' + testTail);

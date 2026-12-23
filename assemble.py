@@ -170,7 +170,7 @@ h = (h
 between(
     'function standings(){',
     'try{s=JSON.parse(localStorage',
-    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('v30_tournaments.js') + '\n' + read('v30_personas.js') + '\n' + read('v31_fm_core.js') + '\n' + read('v31_fm_ui.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
+    read('district.js') + '\n' + read('v25_systems.js') + '\n' + read('v30_attributes.js') + '\n' + read('stats33.js') + '\n' + read('v30_tournaments.js') + '\n' + read('v30_personas.js') + '\n' + read('v31_fm_core.js') + '\n' + read('v36_staff_delegation.js') + '\n' + read('v31_fm_ui.js') + '\n' + read('events_interactive.js') + '\n' + read('owner_npc.js') + '\n' + read('integration.js') + '\n' + read('replay.js') + '\n'
 )
 
 v2_css = """
@@ -267,7 +267,7 @@ h=h.replace("if(s.week===rounds(s.id))finish();","if(s.week===rounds(s.id))yield
 h=h.replace("if(s.week===rounds(s.id))finish()","render();toast(line);yield {kind:'live'};maybeTriggerDilemma();yield* advanceCupsWindow(s.week);maybeGenerateRoundEvents();if(s.week===rounds(s.id))yield* finishSeason()")
 h=h.replace('''render();if(s.done)modal('Итоги сезона',summary()+'<button class="primary" onclick="D.close();go(5)">Сетки турниров →</button>');else toast(line)''','''render();if(s.done)modal('Итоги сезона',summary()+'<button class="primary" onclick="D.close();go(5)">Сетки турниров →</button>')''')
 h=h.replace('''function modal(t,h){D.innerHTML='<div class="row"><h2>'+t+'</h2><button onclick="D.close()">×</button></div>'+h;D.showModal()}''','''function modal(t,h){if(typeof stopLive==='function')stopLive();D.innerHTML='<div class="row"><h2>'+t+'</h2><button onclick="D.close()">×</button></div>'+h;if(!D.open)D.showModal()}''')
-h=h.replace('function saveCareer(){','function saveCareer(){if(roundFlow)return;').replace('const hub=',read('owners.js')+'\n'+read('tournaments.js')+'\n'+read('roles.js')+'\n'+read('preview.js')+'\nconst hub=')
+h=h.replace('function saveCareer(){','function saveCareer(){if(roundFlow)return;').replace('const hub=',read('v36_freepick_lobby.js')+'\n'+read('owners.js')+'\n'+read('tournaments.js')+'\n'+read('roles.js')+'\n'+read('preview.js')+'\nconst hub=')
 h=h.replace('weekDesk()+dashboard()', 'ownerDesk()+weekDesk()+dashboard()').replace('const gateInfo=fixture()', 'const secondMatch=s.second?otherPair():null;prepareSecond();const gateInfo=fixture()').replace('s.week++;progressRound()', 's.week++;settleSecond(secondMatch);progressRound()')
 h=h.replace('if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();return}', 'if(s.done){s.year++;seasonProgression();season();initCups();page=0;render();if(session24)openRoom(false);return}')
 h=h.replace('progressRound();runJobs()\ns.plan=null','progressRound();s.plan=null;runJobs();aiDepartments()')
@@ -284,6 +284,32 @@ h = h.replace('</script></html>', read('desktop.js') + '\n</script></html>')
 h=h.replace('p.push(...match(...p))','p.push(...(p===pair?yield* timedMatch(p[0],p[1],false,gateInfo):match(...p)))')
 h=h.replace('ensureV2();season();initCups();page=0;view=league(id)', 'seedProspects();ensureV2();season();initCups();page=0;view=league(id)')
 h=h.replace('s.coach=i;v=1;', 's.coach=i;v=1;if(s.coachInfo)delete s.coachInfo.skills;')
+between('function saveCareer(){', 'function render(){', 'function saveCareer(){persistCareer()}\n')
+h=h.replace('if(buy)s.spent+=price(p);','if(buy){sellOn32(p,c,price(p));s.spent+=price(p)}')
+h=h.replace('ВЛАДЕЛЕЦ КЛУБА　 /　 2.4','ВЛАДЕЛЕЦ КЛУБА　 /　 3.2').replace('FM27 Портал','Центр клуба').replace('Глобальный поиск FM27','Поиск по футбольному миру')
+h=h.replace('yield* advanceCupsWindow(s.week);','').replace('const secondMatch=s.second?', 'yield* cupPeriod34();const secondMatch=s.second?')
+h=h.replace("function dayKey(){",read('periods34.js')+"\nfunction dayKey(){")
+h=h.replace("'FM27 Хаб']","'FM27 Хаб','Письма']").replace("'⊕','⚡'][i]","'⊕','⚡','✉'][i]").replace('fmHubPage][page]','fmHubPage,letters34][page]')
+h=h.replace("+'</span>'+t+'</button>'", """+'</span>'+t+(i===16?'<b class="green" id="mailCount34">'+(unread34()||'')+'</b>':'')+'</button>'""")
+h=h.replace("rounds(s.id)}"+'$'+"{IS_GUEST", "rounds(s.id)}"+'$'+"{today34()}"+'$'+"{IS_GUEST")
+h=h.replace('onclick="nextRound()"','onclick="nextRound(event)"').replace("(s.done?'Новый сезон':'Сыграть тур')","period34()")
+h=h.replace('ВЛАДЕЛЕЦ КЛУБА　 /　 3.2','ВЛАДЕЛЕЦ КЛУБА　 /　 3.4').replace('Владелец • v2.4','Владелец • v3.4')
+h=h.replace('</style>','</style>'+read('ui35.html'),1)
+h=h.replace("function dayKey(){","\n".join(read(x) for x in ['office35.js','junior35.js','people35.js'])+"\nfunction dayKey(){")
+h=h.replace("'FM27 Хаб','Письма']","'Центр клуба','Письма','Персонал','Медицинский центр','Центр аренды','Академия','Молодёжные лиги']")
+h=h.replace('[home,manage,','[home35,manage,').replace('fmHubPage,letters34][page]()','fmHubPage,letters34,departments35,fmMedicalView,loans35,academy35,youthPage35][page]()\nlinks35($("main"))')
+between("$('aside').innerHTML='<div class=","$('main').innerHTML=`<header>", "$('aside').innerHTML=menu35()\n")
+h=h.replace('if(!D.open)D.showModal()}', 'if(!D.open)D.showModal();links35(D)}')
+h=h.replace("function note(t){s.log.unshift(t);","function note(t){clubNews35(t);s.log.unshift(t);")
+h=h.replace('yield {kind:\'live\'}','matchMail35();yield {kind:\'live\'}')
+h=h.replace('maybeGenerateRoundEvents();if(s.week===','maybeGenerateRoundEvents();week35();if(s.week===').replace("note('Свободный тур • восстановление');","note('Свободный тур • восстановление');week35();")
+h=h.replace('mine().players.filter(p=>p.r<90)','mine().players.filter(p=>p.age<=22&&p.r<p.pot&&p.r-(p.seasonBase??p.r)<growthLimit(p))').replace('p.r=Math.min(92,p.r+s.academy)','p.r=Math.min(p.pot,p.r+1)')
+
+h=h.replace('ВЛАДЕЛЕЦ КЛУБА　 /　 3.4','ВЛАДЕЛЕЦ КЛУБА　 /　 3.6').replace('Владелец • v3.4','Владелец • v3.6')
+h=h.replace('onclick="nextRound(event)"','title="Следующее действие · Пробел" onclick="nextRound(event)"')
+h=h.replace('function render(){\nif(typeof ensureFmState','function render(){\noffice35()\nif(typeof ensureFmState')
+Path('index.html').write_text(h, encoding='utf8')
 Path('Owner.html').write_text(h, encoding='utf8')
 print('Successfully built Owner.html v2.5 (', len(h), 'bytes)')
+
 

@@ -1,6 +1,6 @@
 const ownerModes={local:'Два клуба на одном ПК',coop:'Вместе за один клуб',net:'Два клуба по сети',shared:'Один клуб по сети',ai:'Владелец-соперник под управлением ИИ'}
 let IS_GUEST=!!(typeof window!=='undefined'&&(window.__TRIBUNA_GUEST__||(typeof location!=='undefined'&&(location.port==='18747'||(location.search&&location.search.includes('guest=1'))))))
-const SECOND_PROFILE_KEYS=['cash','wallet','fan','seat','ticket','academy','coach','load','sponsor','strategy','goal','limit','cap','spent','bonus','delegation','phil','district','youth','staff','coachInfo','plan','jobs','shortlist','trials','inbox','unreadEvents','npcChat','ledger','log','meetings','past','gradApps']
+const SECOND_PROFILE_KEYS=['office35','cash','wallet','fan','seat','ticket','academy','coach','load','sponsor','strategy','goal','limit','cap','spent','bonus','delegation','phil','district','youth','staff','coachInfo','plan','jobs','shortlist','trials','trainingMail','weekWork','hiredStaff','fm','world32','inbox','unreadEvents','npcChat','ledger','log','meetings','past','gradApps']
 let session24=null,poll24=null
 let guestState={code:'',slotId:1,turn:'',ready:false,meta:null,settings:null,slots:{},pollTimer:null,lastMatchKey:'',baseOwners:new Map(),baseSquad:new Set(),leagueLast:null,cupLast:null}
 
@@ -79,14 +79,14 @@ function ownerDesk(){
       (m.h2hLock?'<div class="dilemma-box" style="width:100%;padding:6px 10px;border-radius:8px;margin-bottom:6px"><b>⚔ Очный матч владельцев: '+escapeText(m.h2hLock.label)+' — симуляция остановлена на превью</b></div>':'')+
       (s.done?'<small>Сезон завершён — ждём ведущего для старта нового сезона</small>':guestState.ready?btn('🔄 Проверить обновление','guestRefresh()'):'<button class="primary" onclick="guestSubmitTurn()" '+(m.simPaused?'disabled':'')+'>'+(auto?'Сыграть тур →':'Подтвердить ход →')+'</button>')+
       btn(m.simPaused?'▶ Возобновить':'⏸ Остановить / Пауза','guestTogglePause()')+
-     replayBtns+'</div>')
+     btn('Чат владельцев','openChat32()')+replayBtns+'</div>')
  }
  const o=s.second
  if(!o)return box('Владельцы и Холдинг',row('Одиночная карьера • Клубов в холдинге: '+(s.holding?.ownedClubs?.length||1),'<div class="row wrap" style="gap:5px">'+btn('Холдинг / Мои клубы','openHoldingModal()')+btn('Добавить владельца (до 10)','chooseOwner()')+'</div>'))
  const remote=['net','shared'].includes(o.mode)
  return box(ownerModes[o.mode],row(escapeText(team(o.id).name),o.id===s.id?'Общее управление':fmt(o.cash))+
  (o.last?'<p class="mini">'+escapeText(o.last)+'</p>':'')+'<div class="row wrap">'+
- (s.done?'':o.mode==='ai'?'<small>ИИ самостоятельно готовится к туру</small>':o.ready?'<b class="green">Ход принят</b>':remote?btn(session24?'Данные комнаты':'Открыть комнату','openRoom()'):btn('Ход второго владельца','localTurn()'))+
+ (s.done?'':o.mode==='ai'?'<small>ИИ самостоятельно готовится к туру</small>':o.ready?'<b class="green">Ход принят</b>':remote?btn(session24?'Данные комнаты':'Открыть комнату','openRoom()')+(session24?btn('Чат владельцев','openChat32()'):''):btn('Ход второго владельца','localTurn()'))+
  (s.simControl?.paused?'<div class="banner" style="width:100%;padding:6px 10px;border-radius:8px;margin:4px 0"><b>⏸ Симуляция остановлена ('+escapeText(s.simControl.pausedBy||'Пауза')+')</b></div>':'')+
   (remote?btn('Автономные туры: '+(o.autoAdvance?'ВКЛ':'ВЫКЛ'),'toggleAutoAdvance()'):'')+
   btn(s.simControl?.paused?'▶ Возобновить':'⏸ Остановить / Пауза','toggleSimPause("Ведущий")')+
@@ -205,16 +205,16 @@ function ownerBoard(){
 }
 
 function buildGuestSnapshot(){
- const o=ensureSecondProfile(s.second)
+ const o=s.second?ensureSecondProfile(s.second):null
  const snap={
-   year:s.year,week:s.week,done:!!s.done,draw:s.draw,clubs:s.clubs,cups:s.cups,
+   year:s.year,week:s.week,done:!!s.done,draw:s.draw,clubs:s.clubs,cups:s.cups,tournLog:s.tournLog,tournArchive:s.tournArchive,history33:(s.past||[]).map(y=>({year:y.year,book33:y.book33})),
    worldNews:s.worldNews||[],cupLog:s.cupLog||[],hallOfFame:s.hallOfFame||[],
    euroCoef:s.euroCoef||{},activeLeagues:s.activeLeagues,
    v2:true,v21:true,v11:true,
    hostId:s.id,hostClubName:team(s.id).name,
    second:o
  }
- if(o.id===s.id){
+ if(o&&o.id===s.id){
    for(const k of SECOND_PROFILE_KEYS)if(s[k]!==undefined)snap[k]=s[k]
    snap.last=s.last||null
  }
@@ -222,11 +222,11 @@ function buildGuestSnapshot(){
 }
 
 function buildGuestMeta(){
- const o=s.second
+ const o=s.second||{id:s.id,mode:'net',ready:false,autoAdvance:false}
  const rs=typeof getReadinessSummary==='function'?getReadinessSummary():{ready:o.ready?1:0,total:2}
  const h2h=typeof detectHeadToHeadMatch==='function'?detectHeadToHeadMatch():null
  return {
-   air:air?.info||null,week:s.week,year:s.year,mode:o.mode,clubId:o.id,clubName:team(o.id).name,
+   members:getAllHumanOwners().filter(x=>x.mode!=='ai').map(x=>({id:x.slotId,name:(x.name?x.name+' · ':'')+team(x.id).name})),air:air?.info||null,week:s.week,year:s.year,mode:o.mode||'net',clubId:o.id,clubName:team(o.id).name,
    hostClubId:s.id,
   mpSettings:typeof ensureMpSettings==='function'?ensureMpSettings():{},hostClubName:team(s.id).name,done:!!s.done,autoAdvance:!!o.autoAdvance,
    simPaused:!!(s.simControl?.paused),pausedBy:s.simControl?.pausedBy||'',
@@ -254,12 +254,11 @@ function acceptMove(move){
    s.plan={...move,source:'Совладелец',reason:'Решение второго владельца'}
    s.load=move.load;s.ticket=move.ticket
  }
- if(o.autoAdvance&&!s.done&&!roundFlow){runAutoAdvanceRound();return}
+ if(o.autoAdvance&&!s.done&&!roundFlow&&!airBusy){runAutoAdvanceRound();return}
  render();toast('Второй владелец подтвердил ход')
 }
 
-function acceptCommit(commit){
- const o=s.second
+function acceptCommit(commit,o=s.second){
  if(!o||o.ready||s.done||!commit||typeof commit!=='object'||!commit.profile||!Array.isArray(commit.squad))return
  if(o.id===s.id){
    for(const k of SECOND_PROFILE_KEYS)if(commit.profile[k]!==undefined)s[k]=cloneData(commit.profile[k])
@@ -270,20 +269,22 @@ function acceptCommit(commit){
    if(typeof enforceTemzaManager==='function')enforceTemzaManager()
    o.move=commit.move||{formation:s.plan?.formation||shapes[0],style:s.plan?.style||'balance',rotation:s.plan?.rotation??1,load:s.load||0,ticket:s.ticket||24,academy:0}
    o.ready=true
-   if(o.autoAdvance&&!s.done&&!roundFlow){runAutoAdvanceRound();return}
+   if(o.autoAdvance&&!s.done&&!roundFlow&&!airBusy){runAutoAdvanceRound();return}
    render();toast('Второй владелец подтвердил ход')
    return
  }
  ensureSecondProfile(o)
  for(const k of SECOND_PROFILE_KEYS)if(commit.profile[k]!==undefined)o[k]=cloneData(commit.profile[k])
  const hostUids=new Set(mine().players.map(p=>p.uid))
+ for(const other of getAllHumanOwners())if(other.id!==o.id&&other.id!==s.id)
+   for(const p of team(other.id).players)hostUids.add(p.uid)
  const rejected=new Set()
  const transfers=commit.transfers||{}
  for(const b of (transfers.bought||[])){
    if(!b||b.uid==null)continue
    if(hostUids.has(b.uid)){
      rejected.add(b.uid)
-     const refund=b.player?price(b.player):0
+     const refund=b.player?.loan?.fee??(b.player?price(b.player):0)
      o.cash+=refund
      o.log.unshift('Тур '+(s.week+1)+' • Трансфер '+((b.player&&b.player.n)||'игрока')+' сорвался (ушёл в другой клуб), возвращено '+fmt(refund))
    }else{
@@ -329,12 +330,30 @@ function acceptCommit(commit){
    academy:0
  }
  o.ready=true
- if(o.autoAdvance&&!s.done&&!roundFlow){runAutoAdvanceRound();return}
+ if(o.autoAdvance&&!s.done&&!roundFlow&&!airBusy){runAutoAdvanceRound();return}
  render();toast('Второй владелец подтвердил ход')
 }
 
 async function roomRequest(op,board,snapshot,meta,extra){
  const body={op}
+ if(op==='open'){
+   body.roster=getAllHumanOwners().filter(o=>o.mode!=='ai').map(o=>({
+      slotId:o.slotId,name:o.name||'Владелец '+o.slotId,clubId:o.id,clubName:team(o.id).name,mode:o.mode,profile:ensureSecondProfile(o)
+   }))
+   if(typeof v36IsFreePickEnabled==='function'&&v36IsFreePickEnabled()){
+     body.freePick=true
+     body.catalog=v36BuildCatalog()
+     body.blocked=getAllHumanOwners().filter(o=>o.mode!=='net').map(o=>o.slotId)
+   }
+   if(body.roster.length||body.freePick){
+     delete snapshot.second
+     if(s.second&&s.second.id===s.id){
+       body.roster.find(x=>x.clubId===s.id).profile={...s.second,...pickProfile(s),lastMatch:s.last}
+       for(const k of SECOND_PROFILE_KEYS)delete snapshot[k]
+       delete snapshot.last
+     }
+   }
+ }
  if(board!==undefined)body.board=board
  if(snapshot!==undefined)body.snapshot=snapshot
  if(meta!==undefined)body.meta=meta
@@ -354,19 +373,22 @@ async function openRoom(show=true){
  if(!hosted)return alert('Для сетевой игры запустите Tribuna.exe')
  if(show&&!session24&&!confirm('Открыть порт 18747 в доверенной локальной сети? Друг с кодом получит полноценный интерфейс игры.'))return
  const current=s,owner=s.second
- if(!owner)return
+ const freePickOn=typeof v36IsFreePickEnabled==='function'&&v36IsFreePickEnabled()
+ if(!owner&&!freePickOn)return
  try{
    if(!session24||!show){
      clearInterval(poll24)
-     const r=await roomRequest('open',ownerBoard(),buildGuestSnapshot(),buildGuestMeta())
-     if(s!==current||owner!==s.second)return
+     const bObj=owner?ownerBoard():{title:team(s.id).name,facts:'Свободный вход по приглашению',fields:[]}
+     const r=await roomRequest('open',bObj,buildGuestSnapshot(),buildGuestMeta())
+     if(s!==current||(!freePickOn&&owner!==s.second))return
      session24=r
      poll24=setInterval(async()=>{
        if(r!==session24||s!==current||roundFlow||s.done)return
        const allGuests=getAllHumanOwners()
        if(allGuests.length&&allGuests.every(g=>g.ready)&&!s.simControl?.paused)return
        try{
-         const data=await roomRequest('poll')
+         const data=await roomRequest('poll',undefined,undefined,undefined,{known:getAllHumanOwners().map(o=>o.slotId)})
+         if(data&&typeof v36ApplyHostPicks==='function')v36ApplyHostPicks(data)
          if(!data||data.turn!==r.turn||s!==current||session24!==r)return
          if(data.meta&&typeof data.meta.simPaused==='boolean'&&s.simControl){
            s.simControl.paused=data.meta.simPaused
@@ -392,7 +414,7 @@ async function openRoom(show=true){
              }
            }
          }
-         if(!applied&&s.second&&!s.second.ready&&(data.commit||data.choice)){
+         if(!data.commits&&!applied&&s.second&&!s.second.ready&&(data.commit||data.choice)){
            if(data.commit)acceptCommit(data.commit)
            else acceptMove(data.choice)
            applied++
@@ -408,7 +430,7 @@ async function openRoom(show=true){
      },1500)
      if(!hub.hidden)render()
    }
-   if(show)modal('Игра по сети','<p>Друг открывает адрес ведущего (или туннель) в браузере и вводит код — у него откроется полноценная игра со всеми вкладками и Матч-центром.</p>'+session24.ips.map(ip=>'<p>http://'+ip+':18747/</p>').join('')+'<small>Код комнаты</small><input style="width:100%" readonly onclick="this.select()" value="'+session24.code+'"><label style="display:flex;align-items:flex-start;gap:10px;margin:12px 0;padding:10px 12px;border:1px solid #2b4459;border-radius:10px;background:#0b1724;cursor:pointer"><input type="checkbox" style="margin-top:3px" '+(owner.autoAdvance?'checked':'')+' onchange="toggleAutoAdvance(this.checked)"><span><b>Автономные туры для друга</b><br><small>Когда включено, друг сам крутит туры и смотрит матчи, пока вы отошли.</small></span></label><p>После подключения закройте это окно. Следующий ход синхронизируется автоматически.</p>')
+   if(show)modal('Игра по сети',(typeof v36InvitesHtml==='function'&&freePickOn?v36InvitesHtml():(session24.ips.map(ip=>'<p>http://'+ip+':18747/</p>').join('')+'<small>Код комнаты</small><input style="width:100%" readonly onclick="this.select()" value="'+session24.code+'">'))+(owner?'<label style="display:flex;align-items:flex-start;gap:10px;margin:12px 0;padding:10px 12px;border:1px solid #2b4459;border-radius:10px;background:#0b1724;cursor:pointer"><input type="checkbox" style="margin-top:3px" '+(owner.autoAdvance?'checked':'')+' onchange="toggleAutoAdvance(this.checked)"><span><b>Автономные туры для друга</b><br><small>Когда включено, друг сам крутит туры и смотрит матчи, пока вы отошли.</small></span></label>':'')+'<p class="mini">После подключения закройте это окно. Следующий ход синхронизируется автоматически.</p>')
  }catch(e){session24=null;alert(e.message)}
 }
 
@@ -532,7 +554,7 @@ function showGuestLogin(errMsg=''){
  airStop()
  const el=ensureGuestOverlay()
  el.hidden=false
- const pre=guestState.code||(typeof location!=='undefined'?location.hash.slice(1):'')||(typeof sessionStorage!=='undefined'?sessionStorage.getItem('tribuna_guest_code')||'':'')
+ const pre=guestState.code||(typeof v36ReadRoomCodeFromUrl==='function'?v36ReadRoomCodeFromUrl():(typeof location!=='undefined'?location.hash.slice(1):''))||(typeof sessionStorage!=='undefined'?sessionStorage.getItem('tribuna_guest_code')||'':'')
  el.innerHTML='<div class="guestCard"><div class="start-label">ТРИБУНА • ИГРА ПО СЕТИ</div><h1>Второй владелец</h1><p class="mini">Введите код комнаты от ведущего, чтобы открыть полноценную панель своего клуба.</p>'+
    '<input id="guestCodeInput" autocomplete="off" placeholder="Код комнаты" value="'+escapeText(pre)+'">'+
    (errMsg?'<p class="guestErr">'+escapeText(errMsg)+'</p>':'')+
@@ -549,25 +571,21 @@ function startGuestSolo(){
  const el=document.getElementById('guestAuth')
  if(el)el.hidden=true
  hasCareer=false
- try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.clubs?.[saved.id]){s=saved;hasCareer=true}}catch{}
- if(!hasCareer)init(19)
- ensureV2()
- view=league(s.id)
- enterHub()
- toast('Одиночный режим в браузере (сохраняется локально)')
+ bootCareer()
+
 }
 
 function initGuestMode(){
  if(typeof hub!=='undefined'&&hub)hub.hidden=true
  if(typeof document!=='undefined')document.body.classList.remove('atHub')
- const hashCode=(typeof location!=='undefined'?location.hash.slice(1).trim():'')
+ const hashCode=(typeof v36ReadRoomCodeFromUrl==='function'?v36ReadRoomCodeFromUrl():(typeof location!=='undefined'?location.hash.slice(1).trim():''))
  const savedCode=(typeof sessionStorage!=='undefined'?sessionStorage.getItem('tribuna_guest_code')||'':'').trim()
  const code=hashCode||savedCode
  showGuestLogin()
  if(code)guestConnect(code)
 }
 
-async function guestConnect(codeArg){
+async function guestConnect(codeArg,choice){
  const inp=document.getElementById('guestCodeInput')
  const code=String(codeArg??(inp?inp.value:'')??guestState.code??'').trim()
  if(!code)return showGuestLogin('Введите код комнаты')
@@ -575,10 +593,37 @@ async function guestConnect(codeArg){
  const btnEl=el.querySelector('button.primary')
  if(btnEl){btnEl.disabled=true;btnEl.textContent='Подключение…'}
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})})
-   if(res.status===403)return showGuestLogin('Неверный код комнаты или сессия истекла.')
-   if(!res.ok)return showGuestLogin('Сервер комнаты недоступен (код '+res.status+').')
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(choice?{code,...choice}:{code,lobby:true})})
+   if(res.status===403){try{sessionStorage.removeItem('tribuna_seat')}catch{};return showGuestLogin('Проверьте код комнаты и доступность клуба.')}
+   if(!res.ok){
+     let msg='Сервер комнаты недоступен (код '+res.status+').'
+     try{const eData=await res.json();if(eData&&eData.error)msg=eData.error}catch{}
+     if(res.status===409&&choice&&choice.pick!=null){
+       const ref=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,lobby:true})}).catch(()=>null)
+       if(ref&&ref.ok){const ld=await ref.json();if(ld.pick&&typeof v36RenderFreePickLobby==='function')return v36RenderFreePickLobby(el,ld,code,msg)}
+     }
+     return showGuestLogin(msg)
+   }
    const data=await res.json()
+   if(data.lobby){
+     let old=null
+     try{old=JSON.parse(sessionStorage.getItem('tribuna_seat'))}catch{}
+     if(old?.code===code&&data.lobby.some(x=>x.slotId===old.slotId&&x.occupied))return guestConnect(code,{slotId:old.slotId,seat:old.seat,claim:true})
+     if(data.pick&&typeof v36RenderFreePickLobby==='function')return v36RenderFreePickLobby(el,data,code)
+     el.innerHTML='<div class="guestCard"><h2>Выберите клуб</h2><small>Список назначает ведущий</small></div>'
+     const card=el.querySelector('.guestCard')
+     for(const x of data.lobby){
+       const b=document.createElement('button');b.textContent=x.name+(x.occupied?' · занят':'');b.disabled=x.occupied
+       b.onclick=()=>{b.disabled=true;guestConnect(code,{slotId:x.slotId,claim:true})}
+       card.append(b)
+     }
+     const back=document.createElement('button');back.textContent='Назад';back.onclick=()=>showGuestLogin();card.append(back)
+     return
+   }
+   if(data.seat){
+     guestState.seat=data.seat
+     try{sessionStorage.setItem('tribuna_seat',JSON.stringify({code,slotId:data.slotId,seat:data.seat}))}catch{}
+   }
    if(data.slotId)guestState.slotId=Number(data.slotId)||1
    if(data.settings)guestState.settings=data.settings
    if(data.slots)guestState.slots=data.slots
@@ -602,6 +647,10 @@ function hydrateGuestState(data,isUpdate=false){
  s.id=meta.clubId!=null?meta.clubId:(snap.second?.id??s.id)
  guestState.leagueLast=null
  guestState.cupLast=null
+ if(meta.mode==='shared'&&snap.second){
+   for(const k of SECOND_PROFILE_KEYS)if(snap.second[k]!==undefined&&snap[k]===undefined)s[k]=cloneData(snap.second[k])
+   s.last=snap.last||snap.second.lastMatch||null
+ }
  if(meta.mode!=='shared'&&snap.second&&snap.second.id!==snap.hostId){
    const o=ensureSecondProfile(snap.second)
    for(const k of SECOND_PROFILE_KEYS)if(o[k]!==undefined)s[k]=cloneData(o[k])
@@ -677,7 +726,7 @@ async function guestSubmitTurn(){
  if(!IS_GUEST||guestState.ready||s.done)return
  const commit=buildGuestCommit()
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,turn:guestState.turn,commit})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,seat:guestState.seat,slotId:guestState.slotId||1,turn:guestState.turn,commit})})
    if(res.status===409){toast('Тур обновился — загружаем свежее состояние');return guestRefresh()}
    if(res.status===403){return showGuestLogin('Сессия закрыта. Введите код снова.')}
    if(!res.ok)return toast('Ошибка отправки хода ('+res.status+')')
@@ -694,7 +743,7 @@ async function guestSubmitTurn(){
 async function guestRefresh(){
  if(!IS_GUEST||!guestState.code)return
  try{
-   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1})})
+   const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,seat:guestState.seat,slotId:guestState.slotId||1})})
    if(res.status===403){stopGuestPoll();return showGuestLogin('Сессия закрыта ведущим.')}
    if(!res.ok)return
    const data=await res.json()
@@ -712,9 +761,11 @@ function startGuestPoll(){
  guestState.pollTimer=setInterval(async()=>{
    if(!guestState.code)return stopGuestPoll()
    try{
-     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true})})
+     const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,seat:guestState.seat,slotId:guestState.slotId||1,pollOnly:true})})
+     if(res.status===403){stopGuestPoll();showGuestLogin('Сессия завершена');return}
      if(!res.ok)return
      const data=await res.json()
+     if(data.turn===guestState.turn&&guestState.ready&&!data.ready){guestState.ready=false;render()}
      if(!guestState.code)return
      if(data.meta&&data.turn===guestState.turn){guestState.meta=data.meta;airSync(data);showLiveFeed(data.meta.feed)}
      if(data.turn&&data.turn!==guestState.turn){
@@ -726,6 +777,9 @@ function startGuestPoll(){
 }
 
 function guestLogout(){
+ if(guestState.seat)fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,seat:guestState.seat,slotId:guestState.slotId,pollOnly:true,leave:true})}).catch(()=>{})
+ try{sessionStorage.removeItem('tribuna_seat')}catch{}
+ guestState.seat=null
  showLiveFeed(null)
  airStop()
  stopGuestPoll()
@@ -770,11 +824,13 @@ function addExtraOwner(name,clubId,mode='net'){
   const lg=league(clubId)
   if(s.activeLeagues&&!s.activeLeagues.includes(lg))s.activeLeagues.push(lg)
   saveCareer()
+  if(session24)roomRequest('roster_add',undefined,undefined,undefined,{member:{slotId,clubId:o.id,mode:o.mode,name:o.name,clubName:team(o.id).name,profile:o}}).catch(()=>toast('Не удалось обновить комнату'))
   return o
 }
 
 function removeExtraOwner(slotId){
   if(!Array.isArray(s.owners))return
+  if(session24)roomRequest('kick',undefined,undefined,undefined,{slotId}).catch(()=>{})
   s.owners=s.owners.filter(o=>o&&o.slotId!==slotId)
   if(s.second&&s.second.slotId===slotId)s.second=s.owners[0]||null
   saveCareer();render()
@@ -784,14 +840,9 @@ function acceptCommitForSlot(slotId,commit){
   const list=getAllHumanOwners()
   const o=list.find(x=>x.slotId===slotId)||(slotId===1?s.second:null)
   if(!o)return false
-  if(o===s.second){acceptCommit(commit);return true}
-  if(o.ready||s.done||!commit||!commit.profile||!Array.isArray(commit.squad))return false
-  ensureSecondProfile(o)
-  for(const k of SECOND_PROFILE_KEYS)if(commit.profile[k]!==undefined)o[k]=cloneData(commit.profile[k])
-  o.move=commit.move||{formation:shapes[0],style:'balance',rotation:1,load:0,ticket:24,academy:0}
-  o.ready=true
-  saveCareer()
-  return true
+  if(o.ready||!commit||commit.clubId!==o.id||!commit.profile||!Array.isArray(commit.squad))return false
+  acceptCommit(commit,o)
+  return !!o.ready
 }
 
 function getReadinessSummary(){
@@ -826,7 +877,7 @@ async function guestTogglePause(){
   if(!IS_GUEST||!guestState.code)return
   const next=!(guestState.meta?.simPaused)
   try{
-    const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId||1,pollOnly:true,pause:{paused:next,by:mine().name||'Гость'}})})
+    const res=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,seat:guestState.seat,slotId:guestState.slotId||1,pollOnly:true,pause:{paused:next,by:mine().name||'Гость'}})})
     if(res.ok){
       const d=await res.json()
       guestState.meta=d.meta||guestState.meta
@@ -978,7 +1029,7 @@ function multiplayerPage(){
   const totalOwners=1+guests.length
   const maxP=cfg.maxPlayers||10
   const paused=isSimPaused()
-  const inviteUrl=session24&&session24.ips&&session24.ips.length?('http://'+session24.ips[0]+':18747/'):'http://127.0.0.1:18747/'
+  const inviteUrl=session24&&session24.ips&&session24.ips.length?(typeof v36InviteUrl==='function'?v36InviteUrl(session24.ips[0],session24.code):('http://'+session24.ips[0]+':18747/')):'http://127.0.0.1:18747/'
 
   let connHtml=''
   if(IS_GUEST){
@@ -1003,6 +1054,7 @@ function multiplayerPage(){
     )
   }else{
     connHtml=box('Комната и подключение (Порт 18747)',
+      row('Свободный вход по приглашению','<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" '+((typeof v36IsFreePickEnabled==='function'&&v36IsFreePickEnabled())?'checked':'')+' onchange="v36ToggleFreePick(this.checked)"> <span>Друг сам выбирает имя и клуб</span></label>')+
       row('Статус комнаты',session24?'<b class="green">Онлайн • активна</b>':'<span class="muted">Не открыта</span>')+
       row('Игроков в комнате','<span class="mp-status-pill badge-acad"><b>'+totalOwners+' / '+maxP+'</b></span>')+
       (session24?(
@@ -1010,7 +1062,7 @@ function multiplayerPage(){
         row('Код комнаты','<code>'+escapeText(session24.code)+'</code> '+btn('Копировать код',"copyMpText('"+session24.code+"','Код скопирован')"))
       ):'<p class="mini">Добавьте хотя бы одного владельца (или нажмите «Открыть комнату») для подключения друзей по локальной сети или туннелю.</p>')+
       '<div class="row wrap" style="margin-top:10px">'+
-        btn(session24?'Окно комнаты / код':'Открыть онлайн-комнату','if(!s.second)openMultiOwnersModal();else openRoom(true)')+
+        btn(session24?'Окно комнаты / ссылка':'Открыть онлайн-комнату','if(!s.second&&!(typeof v36IsFreePickEnabled===\'function\'&&v36IsFreePickEnabled()))openMultiOwnersModal();else openRoom(true)')+
         (session24?btn('Закрыть комнату','closeRoom()'):'')+
         btn('+ Добавить владельца (до '+maxP+')','openMultiOwnersModal()',totalOwners>=maxP)+
         btn('Сбросить готовность всех','hostResetReady()')+
@@ -1056,5 +1108,34 @@ function multiplayerPage(){
     '</div>'
   )
 
-  return grid(connHtml+rosterBox, settingsBox)
+  return (IS_GUEST||session24?btn('Чат владельцев','openChat32()'):'')+grid(connHtml+rosterBox, settingsBox)
+}
+
+function openChat32(){
+ const people=IS_GUEST?(guestState.meta?.members||[]):getAllHumanOwners().filter(o=>o.mode!=='ai').map(o=>({id:o.slotId,name:team(o.id).name}))
+ const me=IS_GUEST?guestState.slotId:0
+ const names=new Map([[0,'Ведущий'],...people.map(x=>[x.id,x.name])])
+ modal('Связь владельцев','<p class="mini">История доступна до закрытия комнаты. Личные сообщения видны получателю и отправителю в интерфейсе игры.</p><div id="chatStream" style="height:34vh;overflow:auto;background:#09171f;padding:12px;border-radius:12px"></div><div class="row wrap"><select id="chatTo" aria-label="Получатель"><option value="-1">Вся комната</option>'+[...names].filter(([id])=>id!==me).map(([id,name])=>'<option value="'+id+'">'+escapeText(name)+'</option>').join('')+'</select><input id="chatInput" aria-label="Сообщение" maxlength="300" placeholder="Сообщение…" style="flex:1;min-width:140px"><button id="sendChat">Отправить</button></div><small id="chatStatus"></small>')
+ const stream=$('#chatStream'),input=$('#chatInput'),send=$('#sendChat')
+ let busy=false,last=''
+ async function exchange(post=false){
+   if(stream!==$('#chatStream')||!D.open){clearInterval(timer);return}
+   if(busy)return
+   const chat=post?{to:Number($('#chatTo').value),text:input.value.trim()}:null
+   if(post&&!chat.text)return
+   busy=true;send.disabled=true
+   try{
+     const reply=IS_GUEST?await (await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:guestState.code,slotId:guestState.slotId,seat:guestState.seat,pollOnly:true,chat})})).json():await roomRequest('chat',undefined,undefined,undefined,{chat})
+     if(!reply.messages)throw Error()
+     if(post&&input.value.trim()===chat.text)input.value=''
+     const html=reply.messages.map(m=>'<p><b>'+escapeText(names.get(m.sender)||'Гость')+'</b>'+(m.to!==-1?' → '+escapeText(names.get(m.to)||'Гость'):'')+'<br>'+escapeText(m.text)+'</p>').join('')||'Здесь появятся сообщения.'
+     if(last!==html){stream.innerHTML=last=html;stream.scrollTop=stream.scrollHeight}
+     if($('#chatStatus'))$('#chatStatus').textContent=''
+   }catch{if($('#chatStatus'))$('#chatStatus').textContent='Связь прервана. Повторите отправку.'}
+   finally{busy=false;send.disabled=false}
+ }
+ const timer=setInterval(()=>exchange(),2000)
+ send.onclick=()=>exchange(true)
+ input.onkeydown=e=>{if(e.key==='Enter')exchange(true)}
+ exchange()
 }

@@ -13,13 +13,14 @@ function enterHub(){
  $('main').innerHTML='';hub.innerHTML='<div class="start-shell"><div class="start-top"><div class="brand"><svg viewBox="0 0 36 33"><path fill="currentColor" d="M6 2H36L32 10H21L11 31H2L12 10H2ZM23 14H31L23 31H15Z"/></svg>ТРИБУНА</div><div class="start-actions"><small>ВЛАДЕЛЕЦ КЛУБА　 /　 2.4</small>'+(desktopBridge?'<button onclick="desktopBridge.postMessage(\'toggle\')">⛶　F11</button>':'')+'</div></div>'+
  '<div class="start-grid"><div><div class="start-label">Главное меню</div><h1>Карьера<br>владельца</h1><div class="start-links">'+
  (hasCareer?menuLine('startPrimary','resumeGame()','Продолжить',headline+' • '+meta):menuLine('startPrimary','start(19)','Начать за «Темзу»','Юрга · Россия · РПЛ'))+
+ (careerDb?menuLine('careerSlots','careerShelf()','Сохранения','Три слота и предыдущий тур'):'')+
  menuLine('startNew','choose()',hasCareer?'Новая карьера':'Выбрать другой клуб')+
  menuLine('startSquad','showInitialSquad()','Состав «Темзы»')+menuLine('startHelp','startGuide()','Как играть')+
  '</div></div><div class="start-scene"><div class="start-art">'+art+'<div class="start-badge">'+icon+'</div></div><div class="start-card"><div class="start-label">'+(hasCareer?'Текущая карьера':'Стартовый клуб')+'</div><h2>'+headline+'</h2><small>'+meta+'</small><div class="row"><div><small>Лига</small><strong>'+L[league(id)].split(' · ').at(-1)+'</strong></div><div><small>Игроки</small><strong>'+count+'</strong></div><div><small>Сила</small><strong>'+power(team(id)).toFixed(1)+'</strong></div></div></div></div></div>'+
  '<div class="start-bottom"><small>'+(menuSaveOK?L.length+' лиг　 /　 '+db.length+' клуба　 /　 Автосохранение':'Сохранение недоступно. Не закрывайте игру.')+'</small>'+(desktopBridge?'<button onclick="desktopBridge.postMessage(\'close\')">Выйти из игры</button>':'')+'</div></div>'
  hub.hidden=false;document.body.classList.add('atHub');hub.scrollTop=0;$('#startPrimary')?.focus()
 }
-function resumeGame(){hub.hidden=true;hub.innerHTML='';document.body.classList.remove('atHub');go(0)}
+function resumeGame(){nameOwner35=null;if(!office35().j&&s.week>0){youthWeek35(true);send35('Академия','Анна Лебедева','Молодёжные первенства','Предыдущие туры U18 и U21 рассчитаны при обновлении. Опыт за прошедшие игры не начислялся.',21)}hub.hidden=true;hub.innerHTML='';document.body.classList.remove('atHub');go(0)}
 function start(id,active=null){
  if(hasCareer&&!confirm('Начать за '+team(id).name+'? Это заменит текущую карьеру.'))return
  if(D.open)D.close()
@@ -34,7 +35,7 @@ function listClubs(j){
  $('#clubPick').innerHTML=teams(j).sort((a,b)=>(b.i===19)-(a.i===19)||a.name.localeCompare(b.name,'ru')).map(c=>'<button class="choice" onclick="start('+c.i+',updateLeagues())">'+club(c.i)+'<small>'+fmt((rates[c.i]-59)*1.7)+'</small></button>').join('')
 }
 function startGuide(){
- modal('Как играть','<p>В новой карьере отметьте активные лиги, затем выберите клуб. Второй владелец подключается из кабинета. В «Стратегии» задайте цель сезона и лимиты для спортивного директора. В «Управлении» подпишите спонсорский контракт.</p><p>Перед матчем откройте «Менеджер» и посмотрите план штаба. Нажмите «Сыграть тур», чтобы перейти к матчу.</p><p>Кнопка «Главное меню» в боковой панели возвращает сюда. Новая карьера заменяет прежнюю после подтверждения.</p><p>В «Составе» и на рынке нажмите имя игрока для просмотра характеристик. В карточке закажите скаутский отчёт. Развитие зависит от тренировок и матчей.</p><p>В диалогах с персоналом выдавайте поручения. У игрока можно взять обязательство по игровому времени. Результат появится в переписке.</p><p>F11 переключает режим экрана. Esc закрывает диалог или возвращает окно.</p>')
+ modal('Как играть','<p>В новой карьере отметьте активные лиги, затем выберите клуб. Второй владелец подключается из кабинета. В «Стратегии» задайте цель сезона и лимиты для спортивного директора. В «Управлении» подпишите спонсорский контракт.</p><p>Перед матчем откройте «Менеджер» и посмотрите план штаба. Продвигайте неделю по периодам до среды, пятницы и воскресенья. Матчи запускаются отдельно. Отчёты штаба доступны во вкладке «Письма».</p><p>Кнопка «Главное меню» в боковой панели возвращает сюда. Новая карьера заменяет прежнюю после подтверждения.</p><p>В «Составе» и на рынке нажмите имя игрока для просмотра характеристик. В карточке закажите скаутский отчёт. Развитие зависит от тренировок и матчей.</p><p>В диалогах с персоналом выдавайте поручения. У игрока можно взять обязательство по игровому времени. Результат появится в переписке.</p><p>F11 переключает режим экрана. Esc закрывает диалог или возвращает окно.</p>')
 }
 function showInitialSquad(){
  let players=db[19][1],group=(pos,title)=>'<label>'+title+' · '+players.filter(p=>p[1]===pos).length+'</label>'+players.map(([n,p,m,g,r],i)=>p===pos?row('<span class="chip">'+shirt(i)+'</span> '+n,'<span class="agePair"><input aria-label="Возраст • '+n+'" type="number" required min="14" max="55" id="age'+i+'" value="'+startAges[i]+'" oninput="this.nextElementSibling.textContent=temzaStart('+r+',Number(this.value))"><b>'+temzaStart(r,startAges[i])+'</b></span>'):'').join('')
@@ -52,17 +53,146 @@ function saveAges(e){
  try{localStorage.setItem(agesKey,JSON.stringify(a))}catch{return alert('Не удалось сохранить возраст.')}
  startAges=a;D.close();toast('Возраст сохранён для новых карьер')
 }
+let careerDb=null,saveRevision=0,saveStatus='idle'
+function showStorageStatus(status){
+ saveStatus=status
+ if(typeof document==='undefined'||!document.body?.append)return
+ let label=document.getElementById('storageState')
+ if(!label){
+   label=document.createElement('small')
+   label.id='storageState'
+   label.style.cssText='position:fixed;left:10px;bottom:10px;z-index:9999;background:#0d2534;color:#ddffc0;padding:6px 10px;border-radius:8px;pointer-events:none'
+   label.setAttribute('role','status')
+   document.body.append(label)
+ }
+ label.hidden=status!=='failed'
+ if(status==='writing'){
+   const revision=saveRevision
+   setTimeout(()=>{if(saveStatus==='writing'&&revision===saveRevision)label.hidden=false},650)
+ }
+ label.textContent=status==='failed'?'Не удалось сохранить. Не закрывайте игру.':'Сохранение…'
+}
+function openCareerStorage(){
+ return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('TribunaCareers',1)
+   req.onupgradeneeded=()=>req.result.createObjectStore('careers')
+   req.onblocked=req.onerror=()=>reject(new Error('Не удалось открыть хранилище'))
+   req.onsuccess=()=>{
+     const connection=req.result
+     connection.onversionchange=()=>connection.close()
+     resolve(connection)
+   }
+ })
+}
+function readCareer(slot){
+ return new Promise((resolve,reject)=>{
+   const tx=careerDb.transaction('careers','readonly')
+   const req=tx.objectStore('careers').get(slot)
+   tx.oncomplete=()=>resolve(req.result)
+   tx.onabort=()=>reject(tx.error)
+ })
+}
+function persistCareer(){
+ if(!hasCareer||roundFlow||IS_GUEST)return
+ const version=++saveRevision
+ const failure=()=>{
+   if(version!==saveRevision)return
+   menuSaveOK=false
+   showStorageStatus('failed')
+   toast('Сохранение недоступно. Не закрывайте игру.')
+ }
+ try{
+   const json=JSON.stringify(s)
+   if(!careerDb){
+     localStorage.setItem(key,json)
+     menuSaveOK=true
+     return
+   }
+   const tx=careerDb.transaction('careers','readwrite')
+   tx.onabort=failure
+   tx.oncomplete=()=>{
+     if(version!==saveRevision)return
+     menuSaveOK=true
+     showStorageStatus('idle')
+   }
+   const table=tx.objectStore('careers')
+   const mark=s.year+'-'+s.week+'-'+s.id
+   const slot=key
+   const prev=table.get(slot+'-mark')
+   prev.onsuccess=()=>{
+     if(prev.result!==mark){
+       const old=table.get(slot)
+       old.onsuccess=()=>{if(old.result)table.put(old.result,slot+'-previous')}
+       table.put(mark,slot+'-mark')
+     }
+     table.put(json,slot)
+   }
+   showStorageStatus('writing')
+ }catch{failure()}
+}
+function reserveCareer(slot){
+ if(!careerDb||!hasCareer||IS_GUEST||roundFlow||!confirm('Записать текущую карьеру в слот '+slot+'? Старая запись в этом слоте будет заменена.'))return
+ const tx=careerDb.transaction('careers','readwrite')
+ tx.objectStore('careers').put(JSON.stringify(s),key+'-'+slot)
+ tx.oncomplete=()=>{toast('Карьера записана');careerShelf()}
+ tx.onabort=()=>toast('Нет места для копии')
+}
+async function careerShelf(){
+ if(!careerDb||IS_GUEST||roundFlow)return
+ modal('Сохранения','<div id="slotList">Читаем сохранения…</div>')
+ const el=$('#slotList')
+ try{
+   const list=[]
+   for(const id of [1,2,3,'previous']){
+     const raw=await readCareer(key+'-'+id),p=raw?JSON.parse(raw):null
+     const label=id==='previous'?'Перед сменой тура':'Слот '+id
+     const summary=p?escapeText(p.clubs[p.id].name)+' · '+p.year+' · сыграно '+p.week:'Свободен'
+     list.push(box(label,'<p>'+summary+'</p><div class="row wrap">'+(id!=='previous'&&hasCareer?btn('Записать','reserveCareer('+id+')'):'')+(p?btn('Загрузить','restoreCareer('+ (id==='previous'?0:id)+')'):'')+'</div>'))
+   }
+   el.innerHTML=list.join('')
+ }catch{el.textContent='Ошибка чтения копий. Основная карьера сохранена.'}
+}
+async function restoreCareer(slot){
+ if(!careerDb||roundFlow||IS_GUEST||!confirm('Загрузить копию? Она станет текущей карьерой.'))return
+ try{
+   const other=JSON.parse(await readCareer(key+'-'+(slot||'previous')))
+   if(!other?.clubs?.[other.id])throw Error()
+   if(session24)await closeRoom()
+   s=other;hasCareer=true;ensureV2();view=league(s.id);statsLeague=view;page=0;npcSel='coach';npcCat='coach';D.close();resumeGame()
+ }catch{toast('Копия недоступна')}
+}
+async function bootCareer(){
+ const slot=key
+ try{
+   let raw
+   if(typeof indexedDB!=='undefined'){
+     hub.hidden=false
+     hub.textContent='Загружаем карьеру…'
+     careerDb??=await openCareerStorage()
+     raw=await readCareer(slot)
+   }
+   if(raw==null)raw=localStorage.getItem(slot)
+   const saved=raw==null?null:JSON.parse(raw)
+   if(saved&&!saved.clubs?.[saved.id])throw Error('Неполные данные карьеры')
+   hasCareer=!!saved
+   if(hasCareer)s=saved
+   else init(19)
+   ensureV2()
+   view=league(s.id)
+   enterHub()
+   if(hosted)ping()
+ }catch{
+   hub.hidden=false
+   hub.textContent='Не удалось прочитать карьеру. Данные сохранены без изменений. '
+   const retry=document.createElement('button')
+   retry.textContent='Повторить загрузку'
+   retry.onclick=()=>{careerDb?.close();careerDb=null;bootCareer()}
+   hub.append(retry)
+ }
+}
 if(IS_GUEST){
  init(19)
  ensureV2()
  view=league(s.id)
  initGuestMode()
-}else{
- try{s=JSON.parse(localStorage.getItem(key));hasCareer=!!s?.clubs?.[s.id]}catch{}
- if(!hasCareer)init(19)
- ensureV2()
- view=league(s.id)
- enterHub()
- if(hosted)ping()
-}
-
+}else bootCareer()

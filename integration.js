@@ -97,7 +97,7 @@ function dashboard(){
     '</div></div>'+
     (s.last?'<div style="margin-top:12px" class="row line">'+club(s.last.a)+'<b>'+s.last.teams.map(o=>o.score).join(' : ')+'</b>'+club(s.last.b)+'</div>':'')+
     lastCupHtml+
-    '</section>'+inboxHtml+newsHtml
+    '</section>'+newsroom32()+inboxHtml+newsHtml
 }
 
 
@@ -317,4 +317,138 @@ async function askPlan(playNow){
 }
 
 if(hosted){setTimeout(ping,400);setInterval(ping,60000)}
+
+
+function worldState32(){
+ return s.world32??={issues:[],market:[],remarks:[],changes:[],contacts:[]}
+}
+function staffRep32(st){
+ return clip(Math.round((jobScore(s,st.id)+jobScore(s,st.id,1))/2+((st.form??65)-65)*.25+(st.years32||0)),20,99)
+}
+function poach32(){
+ const w=worldState32()
+ if(w.offer&&w.offer.expires<=s.week){
+   const st=s.staff.find(x=>x.id===w.offer.id&&x.name===w.offer.name)
+   if(st&&!st.locked){
+     if(st.loyalty<70||st.mood<55){
+       const candidate=staffCandidates().filter(p=>p.id===st.id&&p.name!==st.name&&!s.hiredStaff?.[s.year+'-'+p.n]).sort((a,b)=>b.skills[0]-a.skills[0])[0]
+       if(candidate){
+         const old=st.name
+         Object.assign(st,{name:candidate.name,skills:candidate.skills,attrs:candidate.attrs,age:candidate.age,form:60,attrDelta:{},attrTrend:0,lvl:1,mood:70,loyalty:70,years32:0,wage:candidate.wage})
+         s.hiredStaff??={};s.hiredStaff[s.year+'-'+candidate.n]=true
+         if(s.npcChat)delete s.npcChat['staff:'+st.id]
+         if(s.jobs?.['staff:'+st.id])s.jobs['staff:'+st.id].name=st.name
+         staffNews35(w,old+' переходит в '+w.offer.club+'. На должность назначен '+st.name+'.')
+       }
+     }else staffNews35(w,st.name+' отказался от предложения клуба «'+w.offer.club+'».')
+   }
+   w.offer=null
+ }
+ if(!w.offer&&s.week%8===4&&s.week<rounds(s.id)-2){
+   const list=s.staff.filter(x=>!x.locked&&staffRep32(x)>=60).sort((a,b)=>staffRep32(b)-staffRep32(a))
+   const st=list[Math.floor(s.week/8)%Math.max(list.length,1)],rival=teams(league(s.id)).find(c=>c.i!==s.id&&!squadOwner(c.i))
+   if(st&&rival){
+     w.offer={id:st.id,name:st.name,club:rival.name,expires:s.week+2}
+     note(st.name+' получил предложение от '+rival.name+'. Решение через два тура.')
+   }
+ }
+ w.changes=w.changes.slice(0,12)
+}
+function retain32(){
+ const w=worldState32(),offer=w.offer
+ if(!offer||s.cash<.25||IS_GUEST||roundFlow)return
+ const st=s.staff.find(x=>x.name===offer.name&&x.id===offer.id)
+ if(!st||!confirm('Предложить премию 0,25 млн € за продление сотрудничества?'))return
+ money(-.25,'Премия за лояльность • '+st.name)
+ st.loyalty=Math.min(99,st.loyalty+12)
+ staffNews35(w,st.name+' остаётся в штабе.');w.offer=null;render()
+}
+function daily32(c,o,ix,topic,rest,rehab){
+ if(o!==s)return
+ const w=worldState32()
+ const rival=fixture()?.slice(0,2).find(k=>k!==c.i)
+ const club=rival!=null?team(rival):null
+ const talent=c.players.filter(p=>p.age<=21&&p.r<p.pot&&!p.inj).sort((a,b)=>(b.playXP||0)-(a.playXP||0))[0]
+ const scout=s.jobs?.['staff:scout']?.result
+ const exp=c.players.filter(p=>p.contract<=s.year+1&&!p.loan)
+ const title=['Медицинский бюллетень','Игрок недели','Академия','Разбор соперника','Трансферное окно','Голос фанатов','В день матча'][ix]
+ const rivalForm=club?.form?.slice(-5).join(' · ')||'старт сезона'
+ const focus=club?interest(fixture()[0],fixture()[1]):null
+ const fans=s.fan>=75?'Сектор готовит большой баннер.':s.fan>=50?'Болельщики ждут смелой игры.':'Фанаты требуют встречи с руководством.'
+ const text=[
+   rehab.length?'Восстановление продолжают '+rehab.join(', ')+'.':rest.length?'Индивидуальная программа — '+rest.join(', ')+'.':'Врач допустил всех к общей работе.',
+   c.form.length?'Последние результаты — '+c.form.slice(-5).join(' · ')+'. '+(s.last?.motm?.name?'Лучший в последнем матче — '+s.last.motm.name+'.':''):'Команда готовится к первому туру. '+topic+'.',
+   talent?'Тренер выделяет '+talent.n+' ('+talent.age+'). Рейтинг '+talent.r+', прогресс цикла '+Math.floor((talent.xp||0)/10)+'%.':'Академия готовит отчёты по воспитанникам.',
+   club?club.name+' • '+rivalForm+'. Сильнейший игрок — '+best(club)[0].n+'.':'Свободный тур. Тренер дал шанс резервистам.',
+   exp.length?'Спортивный директор рекомендует проверить контракты — '+exp.slice(0,3).map(x=>x.n).join(', ')+'.':scout||'Ближайшие контракты под контролем штаба.',
+   fans+' Доверие — '+Math.round(s.fan)+'%.',
+   club?c.name+' против '+club.name+'. '+focus.level+' • ожидается '+focus.crowd.toLocaleString('ru-RU')+' зрителей.':'Команда берёт паузу перед новым циклом.'
+ ][ix]
+ send35('Клуб','Анна Лебедева',title,text,0,date34(s.week+1,ix+1));w.issues.unshift({stamp:s.year+' · Тур '+(s.week+1)+' · День '+(ix+1),title,text})
+ w.issues.length=Math.min(42,w.issues.length)
+}
+function worldRound32(){
+ const w=worldState32()
+ if(w.last===dayKey())return
+ w.last=dayKey()
+ if(s.week===1){w.offer=null;for(const st of s.staff)st.years32=(st.years32||0)+1}
+ poach32()
+ const c=mine(),coach=s.staff.find(t=>t.id==='manager'),sd=s.staff.find(t=>t.id==='sd')
+ const tired=c.players.filter(p=>fresh(p)<76&&!p.inj)
+ const kid=best(c).find(p=>p.age<=21&&!p.inj&&pst(p).mins<25*s.week)
+ if(coach&&sd&&kid&&s.week%4===0){
+   const trust=jobScore(s,'manager',1)+Math.min(12,tired.length*2)
+   const keep=trust>=jobScore(s,'sd',1)
+   if(keep){kid.focus=({в:'phys',з:'def',п:'pass',н:'att'})[kid.p];kid.chance32=s.week+1}
+   else kid.loanAdvice32=s.week+2
+   const lost=keep?sd:coach
+   lost.mood=clip(lost.mood-2,20,99)
+   staffNews35(w,'Спор о практике • '+kid.n+'. '+coach.name+' просил дать шанс в составе, '+sd.name+' предлагал аренду. '+(keep?'Менеджер включил игрока в ближайшую ротацию.':'Директор рекомендует аренду до конца сезона.'))
+ }
+ const news=[]
+ for(const other of teams(league(s.id))){
+   if(squadOwner(other.i)||other.i===19)continue
+   const recent=other.form.slice(-5)
+   if(recent.length===5&&recent.filter(r=>r==='П').length>=4&&(!other.hire32||s.year!==other.hire32.year||s.week-other.hire32.week>=9)){
+     const coach=staffCandidates().filter(p=>p.id==='coach')[(other.i+s.week)%3]
+     other.hire32={year:s.year,week:s.week,style:coach.grade>1?'control':'counter',rating:coach.skills[0]}
+     const txt=other.name+' сменил тренера после '+recent.filter(r=>r==='П').length+' поражений в пяти матчах. Новый штаб выбирает '+(other.hire32.style==='control'?'контроль мяча.':'контратаки.')
+     news.push(txt);pushWorldNews(txt,'league')
+   }
+ }
+ const result=c.form.at(-1)
+ for(const st of s.staff){
+   const delta=result==='В'?1:result==='П'?-1:0
+   st.loyalty=clip(st.loyalty+delta+(st.mood<55?-1:0),25,99)
+ }
+ if(s.last){
+  const r=s.last
+  const line=titleOf(r.a)+' '+r.teams[0].score+' : '+r.teams[1].score+' '+titleOf(r.b)
+  const i=r.a===s.id?0:1
+  const verdict=r.teams[i].xg-r.teams[i].score>1?'Тренер отметил проблемы с реализацией.':r.teams[i].score>r.teams[1-i].score?'Штаб поблагодарил команду за победу.':'Менеджер обещает разобрать ключевые эпизоды.'
+  send35('Клуб','Анна Лебедева',line,verdict+' '+news.slice(0,1).join(''),0,date34(s.week,7));w.issues.unshift({stamp:s.year+' · Тур '+s.week,title:line,text:verdict+' '+news.slice(0,1).join('')})
+ }
+ w.changes=w.changes.slice(0,12)
+}
+function paper32(){
+ const w=worldState32()
+ modal('Трибуна • Спортивный выпуск',btn('Пресс-конференция','openPressConference()')+
+  (w.issues.map(x=>'<section><small>'+escapeText(x.stamp)+'</small><h3>'+escapeText(x.title)+'</h3><p>'+escapeText(x.text)+'</p></section>').join('')||'<p>Первый выпуск выйдет после первого занятия.</p>'))
+}
+function newsroom32(){
+ const w=worldState32(),o=w.offer
+ return box('Клуб и пресса',row(btn('Газета клуба','paper32()'),btn('Штаб','openNpc(\'staff\',\'staff:manager\')'))+
+   (o?'<p>'+escapeText(o.club)+' приглашает '+escapeText(o.name)+'. До решения — '+(o.expires-s.week)+' т.</p>'+btn('Удержать • 0,25 млн €','retain32()',s.cash<.25||IS_GUEST):'')+
+   (w.issues[0]?'<h4>'+escapeText(w.issues[0].title)+'</h4><p>'+escapeText(w.issues[0].text)+'</p>':'')+
+   w.changes.slice(0,2).map(x=>'<p class="mini">'+escapeText(x)+'</p>').join(''))
+}
+function sellOn32(p,seller,fee){
+ const clauses=s.fm?.transferRoom?.sellOns
+ if(!clauses||p.loan||!fee)return
+ const clause=clauses.find(x=>x.uid===p.uid&&(x.clubId===seller.i||x.club===seller.name))
+ if(!clause)return
+ clauses.splice(clauses.indexOf(clause),1)
+ const amount=Math.round(fee*clause.pct)/100
+ if(amount>0)money(amount,'Процент от перепродажи • '+p.n)
+}
 

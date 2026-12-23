@@ -46,8 +46,9 @@ function makeYouth(minR=59,minPot=78){
   let eff=typeof districtEffects==='function'?districtEffects():{acad:0}
   let pos=pick(['в','з','з','п','п','н','н'])
   let r=clip(minR+Math.floor(Math.random()*8)+Math.floor(eff.acad/5),56,76)
-  let pot=clip(Math.max(r+8,minPot+Math.floor(Math.random()*12)+Math.floor(eff.acad/2)+Math.round((jobScore(s,"acad",1)-70)/8)),r+4,95)
-  let uid=90000+Math.floor(Math.random()*89999)
+  let pot=potential35(r,minPot,eff.acad+(s.facilities?.academy||1))
+  s.nextJunior35??=200000
+  let uid=++s.nextJunior35
   let cy=(typeof s!=='undefined'&&s&&s.year)?s.year:2024
   return {n:pick(YOUTH_NAMES),p:pos,age:16+Math.floor(Math.random()*3),r,pot,fit:100,morale:84,academy:true,uid,m:0,g:0,goals:0,inj:0,contract:cy+4,loan:null,onList:'',focus:'all',byLeague:{},st:ST_EMPTY()}
 }
@@ -101,7 +102,7 @@ function ensureV2(){
 
 function promoteYouth(idx){
   let y=s.youth[idx];if(!y)return
-  s.youth.splice(idx,1)
+  nameOwner35=null;s.youth.splice(idx,1)
   mine().players.push(y)
   s.fan=clip(s.fan+2,10,100)
   note('Академия • Воспитанник '+y.n+' ('+y.p.toUpperCase()+', '+y.r+' / пот. '+potentialText(y)+') переведён в основу!')
@@ -111,7 +112,7 @@ function promoteYouth(idx){
 
 function seasonProgression(){
   if(typeof returnLoansEndOfSeason==='function')returnLoansEndOfSeason()
-  if(typeof recordSeasonArchiveAndCareers==='function')recordSeasonArchiveAndCareers()
+  if(typeof recordSeasonArchiveAndCareers==='function')recordSeasonArchiveAndCareers(s.year-1)
   if(typeof applyPromotionsAndRelegations==='function')applyPromotionsAndRelegations()
   let eff=typeof districtEffects==='function'?districtEffects():{acad:0,growth:0}
   let grown=0,expiring=0
@@ -237,7 +238,7 @@ function playerModal(clubIdx,uid){
         row('Средняя оценка',st.avg?st.avg.toFixed(2):'—')+
       '</div>'
     )+(typeof v30PersonaPanelHtml==='function'?v30PersonaPanelHtml('p:'+clubIdx+':'+p.uid,{reopen:'player',player:p,club:c}):'')+actionsHtml
-  modal('Профиль и биография • '+p.n,html)
+  modal('Профиль и биография • '+p.n,html+bio33(uid)+historyPlayer33(p))
 }
 
 function clubModal(clubIdx){
@@ -260,9 +261,11 @@ function clubModal(clubIdx){
 }
 
 function statsPage(){
-  let subBtns=['Игроки клуба','Лидеры лиги','Все клубы ('+s.clubs.length+')','Турниры и рейтинги','Архив сезонов'].map((t,i)=>'<button class="'+(statsSub===i?'primary':'')+'" onclick="statsSub='+i+';render()">'+t+'</button>').join('')
+  let subBtns=['Игроки клуба','Лидеры лиги','Все клубы ('+s.clubs.length+')','Турниры и рейтинги','Архив сезонов','Аналитика','Награды'].map((t,i)=>'<button class="'+(statsSub===i?'primary':'')+'" onclick="statsSub='+i+';render()">'+t+'</button>').join('')
   let nav='<div class="row wrap" style="margin-bottom:12px;gap:6px">'+subBtns+'</div>'
 
+  if(statsSub===5)return nav+hub33()
+  if(statsSub===6)return nav+honors33()
   if(statsSub===0){
     let list=mine().players.slice()
     const keyFn={g:p=>pst(p).g,a:p=>pst(p).a,xg:p=>pst(p).xg,avg:p=>pst(p).avg,r:p=>p.r,age:p=>p.age}
@@ -413,6 +416,11 @@ function getNpcProfile(id){
     let c=team(+id.slice(5))||teams(league(s.id))[0]
     return {id,type:'rival',name:'Президент ФК «'+c.name+'»',role:'Руководитель клуба-соперника ('+L[league(c.i)]+')',personality:'Деловой и расчётливый футбольный функционер, готов обсуждать трансферы, аренды и лигу.',rel:55,mood:65,ref:c}
   }
+  if(id==='assistant')return {id,type:'assistant',name:'Анна Лебедева',role:'Личный ассистент',personality:'Следит за календарём и решениями',rel:80,mood:80}
+  if(id==='press1'||id==='press2'){
+    const r=pressTeam35()[+id.slice(-1)]
+    return {id,type:'press',name:r.name,role:'Журналист',personality:r.style,rel:55,mood:65}
+  }
   const exts={
     press:{id:'press',type:'press',name:'Алексей Смирнов',role:'Спортивный журналист',personality:'Острый, любознательный обозреватель РПЛ. Любит вопросы про стиль Галицкого, академию и амбиции.',rel:65,mood:70},
     city:{id:'city',type:'city',name:'Виктор Белов',role:'Представитель администрации г. Юрги',personality:'Заинтересован в развитии парка, стадиона, инфраструктуры и престижа города.',rel:72,mood:75},
@@ -505,7 +513,7 @@ async function sendNpcMessage(presetText){
   if(hosted&&aiCfg&&aiCfg.ready){
     try{
       let payload={
-        npc:{duty:duty(prof)[0],voice:duty(prof)[1],allowed:roleActions(prof),name:prof.name,role:prof.role,personality:prof.personality,mood:prof.mood,relation:prof.rel,...(typeof buildPersonaLlmContext==='function'?buildPersonaLlmContext(prof.id):{})},
+        npc:{duty:duty(prof)[0],voice:duty(prof)[1],allowed:roleActions(prof),name:prof.name,role:prof.role,personality:getCharacterPersona(prof.id).archetype+' · '+getCharacterPersona(prof.id).mannerLabel,mood:prof.mood,relation:prof.rel,...(typeof buildPersonaLlmContext==='function'?buildPersonaLlmContext(prof.id):{})},
         club_context:specialistFacts(prof,clubCtx),
         history:s.npcChat[prof.id].slice(-9,-1),
         user_message:text
@@ -521,7 +529,10 @@ async function sendNpcMessage(presetText){
   let usedPersonaOffline=false
   if(!res){
     const spec=typeof offlineRole==='function'?offlineRole(prof,text.toLowerCase()):null
-    if(spec&&spec.action&&spec.action!=='none'){res=spec}
+    if(spec&&(prof.id==='assistant'||prof.type==='press'||(prof.type==='staff'||prof.type==='coach')&&/отч[её]т|задач|тренир|травм|контракт|поручен|состав|игр[аы]|схем|план|билет|скаут/.test(text.toLowerCase())||spec.action&&spec.action!=='none')){
+      const tone=getCharacterPersona(prof.id).manner
+      res={...spec,reply:({warm:'Рад помочь. ',direct:'Коротко. ',fiery:'Вот что важно! ',analytical:'По данным штаба. ',formal:'Докладываю. '})[tone]+spec.reply}
+    }
     else if(typeof replyAsCharacter==='function'){res=replyAsCharacter(prof.id,text);usedPersonaOffline=true}
     else{res=localNpcReply(prof,text)}
     res.source='Автономный ответ • без нейросети'
@@ -557,7 +568,7 @@ function npcPage(){
     listHtml=mine().players.slice().sort((a,b)=>b.r-a.r) .map(p=>'<div class="brow '+(npcSel==='p:'+s.id+':'+p.uid?'playing':'')+'" onclick="npcSel=\'p:'+s.id+':'+p.uid+'\';render()" style="cursor:pointer"><div><b>'+shirtName(p,s.id)+'</b>'+(p.academy?' <small class="green">★</small>':'')+'<small>'+p.p.toUpperCase()+' • '+p.age+' л. • Рейт. '+p.r+' • Мораль '+(p.morale??76)+'%</small></div><button class="mini-btn">Чат</button></div>').join('')
   }else{
     let rivals=teams(league(s.id)).filter(c=>c.i!==s.id).slice(0,4)
-    let exts=[['press','Алексей Смирнов','Журналист'],['city','Виктор Белов','Администрация г. Юрги'],['fans','Максим «Юрга»','Лидер фанатов']]
+    let exts=[['assistant','Анна Лебедева','Личный ассистент'],['press1','Мария Орлова','Журналист'],['press2','Илья Ветров','Журналист'],['press','Алексей Смирнов','Журналист'],['city','Виктор Белов','Администрация г. Юрги'],['fans','Максим «Юрга»','Лидер фанатов']]
     listHtml=exts.map(([id,nm,rl])=>'<div class="brow '+(npcSel===id?'playing':'')+'" onclick="npcSel=\''+id+'\';render()" style="cursor:pointer"><div><b>'+nm+'</b><small>'+rl+'</small></div><button class="mini-btn">Чат</button></div>').join('')+
       rivals.map(c=>'<div class="brow '+(npcSel==='club:'+c.i?'playing':'')+'" onclick="npcSel=\'club:'+c.i+'\';render()" style="cursor:pointer"><div><b>Президент «'+escapeText(c.name)+'»</b><small>Клуб-соперник</small></div><button class="mini-btn">Чат</button></div>').join('')
   }
@@ -580,7 +591,7 @@ function npcPage(){
     box('Собеседники',catNav+'<div class="npc-list">'+listHtml+'</div>'),
     box(prof.name+' • '+prof.role,
       '<div class="mini" style="margin-bottom:8px">'+providerInfo+'</div>'+
-      mandatePanel(prof)+'<p class="mini">'+escapeText(prof.personality)+'</p>'+
+      mandatePanel(prof)+'<p class="mini">'+escapeText(getCharacterPersona(prof.id).archetype)+'</p>'+
       row('Отношения / Настрой',prof.rel+'% / '+prof.mood+'%')+
       chatHtml+
       '<div class="row wrap" style="margin:8px 0;gap:5px">'+chips.map(ch=>'<button class="mini-btn" onclick="sendNpcMessage(\''+ch.replace(/'/g,"\\'")+'\')">'+ch+'</button>').join('')+'</div>'+
